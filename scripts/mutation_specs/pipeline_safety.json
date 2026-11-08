@@ -1,0 +1,100 @@
+[
+  {
+    "label": "KV: 1-support score 0.5 -> 0.25",
+    "file": "src/knowledge_validation.py",
+    "test": "tests/test_knowledge_validation.py",
+    "needle": "    elif n_support == 1:\n        score = 0.5\n",
+    "replacement": "    elif n_support == 1:\n        score = 0.25\n"
+  },
+  {
+    "label": "KV: 2-support score 0.75 -> 0.5",
+    "file": "src/knowledge_validation.py",
+    "test": "tests/test_knowledge_validation.py",
+    "needle": "    elif n_support == 2:\n        score = 0.75\n",
+    "replacement": "    elif n_support == 2:\n        score = 0.5\n"
+  },
+  {
+    "label": "KV: 3+ support score 0.9 -> 0.7",
+    "file": "src/knowledge_validation.py",
+    "test": "tests/test_knowledge_validation.py",
+    "needle": "    else:\n        score = 0.9\n",
+    "replacement": "    else:\n        score = 0.7\n"
+  },
+  {
+    "label": "KV: conflict cap min(score,0.5) -> 0.0",
+    "file": "src/knowledge_validation.py",
+    "test": "tests/test_knowledge_validation.py",
+    "needle": "    if n_conflict > 0:\n        score = min(score, 0.5)\n",
+    "replacement": "    if n_conflict > 0:\n        score = 0.0\n"
+  },
+  {
+    "label": "KV: conflict detection n_conflict>0 -> >99 (survivor probe)",
+    "file": "src/knowledge_validation.py",
+    "test": "tests/test_knowledge_validation.py",
+    "needle": "    if n_conflict > 0:\n        score = min(score, 0.5)\n",
+    "replacement": "    if n_conflict > 99:\n        score = min(score, 0.5)\n"
+  },
+  {
+    "label": "KV: SUPPORT判定 n_support>=1 -> >=9",
+    "file": "src/knowledge_validation.py",
+    "test": "tests/test_knowledge_validation.py",
+    "needle": "    if n_support >= 1 and knowledge_score >= 0.5:\n        return ValidationStatus.SUPPORTED\n",
+    "replacement": "    if n_support >= 9 and knowledge_score >= 0.5:\n        return ValidationStatus.SUPPORTED\n"
+  },
+  {
+    "label": "AI: score grounded-count -> 0.0",
+    "file": "src/application/ai/validators.py",
+    "test": "tests/test_ai_knowledge_score.py",
+    "needle": "    knowledge_score = knowledge_score_from_counts(support_count)\n",
+    "replacement": "    knowledge_score = 0.0\n"
+  },
+  {
+    "label": "AI: evidence dedup collapses to 1",
+    "file": "src/application/ai/validators.py",
+    "test": "tests/test_ai_knowledge_score.py",
+    "needle": "    evidence_refs = list(dict.fromkeys(str(ref) for ref in grounded.evidence_ids if str(ref)))\n",
+    "replacement": "    evidence_refs = list(dict.fromkeys(str(ref) for ref in grounded.evidence_ids[:1] if str(ref)))\n"
+  },
+  {
+    "label": "safe_join: 防逃逸前缀 not startswith -> startswith(弱化为 base)",
+    "file": "src/application/data_dirs.py",
+    "test": "tests/test_hardening_input_safety.py",
+    "needle": "    if candidate != base and not candidate.startswith(base + os.sep):\n",
+    "replacement": "    if candidate != base and candidate.startswith(base):\n"
+  },
+  {
+    "label": "safe_join: 防逃逸判定取反 (放行逃逸)",
+    "file": "src/application/data_dirs.py",
+    "test": "tests/test_hardening_input_safety.py",
+    "needle": "    if candidate != base and not candidate.startswith(base + os.sep):\n        raise ValueError(f\"resolved path escapes root: {candidate!r}\")\n",
+    "replacement": "    if candidate != base and candidate.startswith(base + os.sep):\n        raise ValueError(f\"resolved path escapes root: {candidate!r}\")\n"
+  },
+  {
+    "label": "safe_join: 细节计数 scored_payloads -> 0",
+    "file": "src/application/ai/service.py",
+    "test": "tests/test_ai_defect_fix.py",
+    "needle": "\"detail\": \"evidence-support-v1: %d candidate(s)\" % len(scored_payloads),",
+    "replacement": "\"detail\": \"evidence-support-v1: %d candidate(s)\" % 0,"
+  },
+  {
+    "label": "sanitize: 空主名检查被删 (空名逃逸)",
+    "file": "src/application/data_dirs.py",
+    "test": "tests/test_hardening_input_safety.py",
+    "needle": "    if not cleaned or cleaned.lower() in _RESERVED_STEMS:\n        cleaned = fallback",
+    "replacement": "        if cleaned.lower() in _RESERVED_STEMS:\n            cleaned = fallback"
+  },
+  {
+    "label": "sanitize: 非法字符替换改成保留非法",
+    "file": "src/application/data_dirs.py",
+    "test": "tests/test_hardening_input_safety.py",
+    "needle": "        \"_\" if (ch in _ILLEGAL_FILENAME_CHARS or ord(ch) < 32) else ch",
+    "replacement": "        ch if (ch in _ILLEGAL_FILENAME_CHARS or ord(ch) < 32) else ch"
+  },
+  {
+    "label": "integrator: 冲突去重 in -> not in (放行重复)",
+    "file": "src/integration.py",
+    "test": "tests/test_integration.py",
+    "needle": "                if pair_key in seen_pairs:\n                    continue",
+    "replacement": "                if pair_key not in seen_pairs:\n                    continue"
+  }
+]
