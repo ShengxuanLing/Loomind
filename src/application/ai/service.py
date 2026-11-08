@@ -373,6 +373,53 @@ class AIAnalysisService:
             ctx, auto_payloads + review_payloads + conflict_payloads
         )
 
+        # 缺陷 1 修复: knowledge_validation 阶段不再只是"候选计数器"。在
+        # 注册 + 镜像之后, 对这批刚注册的 AI KP 跑一次只读结构校验 (与确定
+        # 性管线同一把 KnowledgeValidator), 把受支持 / 待复核 / 冲突 的实时
+        # 计数折进阶段明细 —— 这是"真跑过校验"的可观测证据, 不再是壳。
+        ai_briefs = auto_accepted + needs_review + conflicts
+        ai_kp_ids = [
+            str(b["knowledge_id"])
+            for b in ai_briefs
+            if b.get("knowledge_id")
+        ]
+        if ai_kp_ids:
+            try:
+                from src.knowledge_validation import KnowledgeValidator
+
+                structure = getattr(ctx.processing, "structure", None)
+                structure_kps = {
+                    str(kp.knowledge_id): kp
+                    for kp in (
+                        getattr(structure, "knowledge_points", {}) or {}
+                    ).values()
+                }
+                supported = unverified = conflicted = 0
+                for kp_id in ai_kp_ids:
+                    kp = structure_kps.get(kp_id)
+                    if kp is None:
+                        continue
+                    vr = KnowledgeValidator.validate_knowledge_point(
+                        kp, evidences, getattr(structure, "conflicts", None) or []
+                    )
+                    status = getattr(vr.status, "value", str(vr.status))
+                    if status == "conflicted":
+                        conflicted += 1
+                    elif status == "supported":
+                        supported += 1
+                    else:
+                        unverified += 1
+                for s in stages:
+                    if s.get("stage") == "knowledge_validation":
+                        s["detail"] = "%s | supported=%d unverified=%d conflicted=%d" % (
+                            s.get("detail") or "",
+                            supported,
+                            unverified,
+                            conflicted,
+                        )
+            except Exception:  # noqa: BLE001 - 校验失败不中断报告其余阶段
+                pass
+
         identity = processing_identity(
             material_hash=_material_hash(record) or material_id,
             model=pipeline.model_id,

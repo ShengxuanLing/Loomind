@@ -168,6 +168,26 @@ class TestSupportAndConflict(unittest.TestCase):
             if r.status == ValidationStatus.CONFLICTED:
                 self.assertGreaterEqual(len(r.supporting_evidence_ids), 1,
                                    'supporting evidence must be preserved')
+                # 37.7b: 冲突存在时, 即便有支持证据, 分数也被封顶在 0.5
+                # (否则 knowledge_score 会越过 0.5, 与确定性公式矛盾)。
+                self.assertLessEqual(r.knowledge_score, 0.5)
+
+    def test_conflict_caps_high_support_score(self):
+        # 37.7c: 冲突把「高支持」分数也封顶在 0.5。这是 37.7b 的强版本 ——
+        # 单支持 (1 -> 0.5) 时封顶没有可观测差异, 必须用 >=2 支持
+        # (未封顶 = 0.75/0.9) 才能测出封顶逻辑是否真正生效。
+        ev_a = _make_evidence('sa', 'mitosis antes que meiosis.')
+        ev_b = _make_evidence('sb', 'mitosis antes que meiosis.')
+        ev_c = _make_evidence('sc', 'mitosis antes que meiosis.')
+        ev_other = _make_evidence('so', 'meiosis antes que mitosis.')
+        conflict = ConflictRecord(conflict_id='cx', evidence_refs=['sa', 'so'])
+        kp = KnowledgePoint(knowledge_id='cxkp', title='t', content='c',
+                            evidence_refs=['sa', 'sb', 'sc'])
+        r = KnowledgeValidator.validate_knowledge_point(
+            kp, [ev_a, ev_b, ev_c, ev_other], [conflict])
+        self.assertEqual(r.status, ValidationStatus.CONFLICTED)
+        self.assertEqual(len(r.supporting_evidence_ids), 3)
+        self.assertEqual(r.knowledge_score, 0.5)
 
 
 # 37.8 Incremental conflict: SUPPORTED -> CONFLICTED

@@ -643,6 +643,7 @@ class Workspace:
             max_file_size=self._max_file_size,
             max_attempts=self._max_attempts,
             clock=self._clock,
+            persist_registry=self._persistence is not None,
         )
         if self._persistence is not None:
             # 材料注册表: SQLite 是 source of truth, JSON 只是索引。
@@ -1760,6 +1761,17 @@ class Workspace:
 
     def knowledge_summary(self, course_id: str) -> dict[str, Any]:
         return self.context(course_id).processing.get_knowledge_summary()
+
+    def validation_summary(self, course_id: str) -> dict[str, Any]:
+        """课程知识点的验证状态聚合 + 平均分 (只读, 按课程隔离)。
+
+        缺陷 3 修复的真实缺陷: ``average_knowledge_score`` 后端算了
+        (``KnowledgeOrganizationService.get_validation_summary``) 却没有任何
+        暴露入口 —— dashboard 拿不到, HTTP 也只有只读端点缺失。这里补上按
+        课程的只读投影, 字段与 ``ValidationSummary`` 一字一致: course_id /
+        unverified / supported / conflicted / average (已 clamp 进 [0, 1])。
+        """
+        return self.context(course_id).org_service.get_validation_summary().to_dict()
 
     # ------------------------------------------------------------------
     # Knowledge

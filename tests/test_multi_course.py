@@ -283,6 +283,25 @@ class TestMyCoursesShape:
         ids = [row["course_id"] for row in big_ws.my_courses()["courses"]]
         assert ids == sorted(ids)
 
+    def test_row_carries_average_knowledge_score(self, big_ws, big):
+        """概览「全部课程」行必须带平均分。
+
+        后端 ValidationSummary 有此字段, 前端低分高亮要靠它, 且该值必须与
+        单课程知识健康组的"平均支持分"同一个数 (否则概览与详情显示的分数对
+        不上会被当成 bug)。它是证据支持分 (所有 KP 支持度的平均), 不是预测分 ——
+        故它同时是 TestTwoTruthAxes.test_the_row_has_no_combined_score_field 的
+        显式放行项 (那条断言跳过该 key, 不是跳过所有带 score 的 key)。
+        """
+        payload = big_ws.my_courses()
+        for row in payload["courses"]:
+            assert "average_knowledge_score" in row
+            avg = row["average_knowledge_score"]
+            assert avg is None or isinstance(avg, float), type(avg)
+            if row["counts"]["knowledge_points"] > 0:
+                # 有知识点才有意义: 单一真源口径, 落在 [0, 1]。
+                assert isinstance(avg, float)
+                assert 0.0 <= avg <= 1.0
+
     def test_rows_are_sorted_even_if_the_caller_asks_for_a_preference(self, big_ws):
         """偏好只影响 selection，绝不重排课程列表。"""
         preferred = big_ws.list_courses()[-1]["course_id"]
@@ -565,6 +584,10 @@ class TestTwoTruthAxes:
         assert after["validation"] == before["validation"]
 
     def test_the_row_has_no_combined_score_field(self, big_ws):
+        """不得合成"综合掌握度 / 预测分" —— 但 ``average_knowledge_score`` 是
+        **单一**指标 (所有知识点支持度的平均, 来自 ``ValidationSummary``), 不是
+        跨 validation / review / counts 合成的综合分, 也不是预测, 故显式放行。
+        """
         forbidden = re.compile(
             r"mastery|proficien|readiness|completion|readiness|score|progress|"
             r"掌握|完成度|可信度",
@@ -572,6 +595,8 @@ class TestTwoTruthAxes:
         )
         for row in big_ws.my_courses()["courses"]:
             for key in row:
+                if key == "average_knowledge_score":
+                    continue
                 assert not forbidden.search(key), key
 
     def test_axis_counts_account_for_every_knowledge_point(self, big_ws):

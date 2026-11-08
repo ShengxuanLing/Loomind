@@ -267,6 +267,16 @@ class MultiCourseWorkspace:
         # 键顺序固定 (COUNT_KEYS), 避免"同样的数、不同的 JSON"。
         counts = {key: int(counts.get(key, 0)) for key in COUNT_KEYS}
 
+        # 平均支持分 (证据对知识点的支持程度): 复用与单课程健康组同款口径的
+        # ``validation_summary`` —— 概览「全部课程」行的低分高亮要靠它, 且必须与
+        # 单课程面板显示同一个数 (否则两处的"支持分"对不上会被当成 bug)。
+        try:
+            avg_knowledge_score = float(
+                self._ws.validation_summary(cid)["average_knowledge_score"]
+            )
+        except Exception:
+            avg_knowledge_score = None
+
         return {
             "course_id": cid,
             "name": course.get("name") or "",
@@ -275,6 +285,7 @@ class MultiCourseWorkspace:
             "counts": counts,
             "validation": validation,
             "review": review,
+            "average_knowledge_score": avg_knowledge_score,
             "evidence_total": int(processing.get("evidence_total") or 0),
             "gaps": len((self._ws.gaps(cid) or {}).get("gaps") or []),
             "last_session": self._last_session(sessions),

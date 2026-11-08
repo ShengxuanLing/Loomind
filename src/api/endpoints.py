@@ -503,8 +503,13 @@ def build_router(workspace: Workspace) -> Router:
         course_id = request.require_q("course_id")
         return success(workspace.knowledge_summary(course_id))
 
+    def validation_summary(request: Request) -> ApiResponse:
+        course_id = request.require_q("course_id")
+        return success(workspace.validation_summary(course_id))
+
     router.get("/api/processing", processing_status)
     router.get("/api/processing/{material_id}", processing_job)
+    router.get("/api/knowledge/validation-summary", validation_summary)
     router.get("/api/knowledge-summary", knowledge_summary)
 
     # ------------------------------------------------------------------

@@ -58,6 +58,37 @@ def _snapshot(root: pathlib.Path) -> set[str]:
     return {str(p) for p in root.rglob("*") if p.is_file()}
 
 
+def test_sanitize_replaces_windows_illegal_chars():
+    """Windows 上非法的文件字符 (<>:"/\\|?*) 必须被替换为安全字符。
+
+    这是 sanitize_filename 的确定性核心契约: 暂存/临时文件名在本机必须
+    能落盘。若把 "非法字符保留" 的缺陷注入 (非法字符不再替换为 _),
+    本测试应失败 —— 变异测试确认它确实覆盖了该逻辑。
+    """
+    from src.application.data_dirs import sanitize_filename
+
+    evil = 'a<b>c:d"e/f\\g|h*i?j.txt'
+    cleaned = sanitize_filename(evil)
+    # 结果不得再含任何 Windows 非法字符。
+    for bad in '<>:"/\\|?*':
+        assert bad not in cleaned, f"illegal char {bad!r} survived in {cleaned!r}"
+    # 扩展名仍应被识别为 .txt。
+    assert cleaned.endswith('.txt'), cleaned
+
+
+def test_sanitize_empty_name_falls_back():
+    """空名 / 仅非法字符 / Windows 保留设备名必须回退为 fallback。
+
+    变异测试里 "空主名检查被删" 这条会跳过空名回退 —— 本测试捕获它。
+    """
+    from src.application.data_dirs import sanitize_filename
+
+    for bad in ["", "   ", ".", "con", "nul.txt", "PRN"]:
+        out = sanitize_filename(bad, fallback="upload")
+        assert out and out != bad, f"{bad!r} should fall back, got {out!r}"
+        assert not bad or out != bad
+
+
 # ----------------------------------------------------------------------
 # 47.5 File Safety Audit
 # ----------------------------------------------------------------------

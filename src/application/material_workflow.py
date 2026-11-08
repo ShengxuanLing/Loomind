@@ -217,6 +217,7 @@ class MaterialWorkflowService:
         max_attempts: int = DEFAULT_MAX_ATTEMPTS,
         clock: Optional[Clock] = None,
         layout: Optional[DataLayout] = None,
+        persist_registry: bool = True,
     ) -> None:
         if course is None or not course.course_id:
             raise InvalidInputError("course must be a Course with a non-empty course_id")
@@ -244,6 +245,13 @@ class MaterialWorkflowService:
         # content_hash -> material_id (课程内内容去重)
         self._hash_index: dict[str, str] = {}
         self._registry_path = safe_join(self._layout.materials, f"{self._course_id}.json")
+        # 纯内存模式 (Workspace ``persist=False``) 不开启注册表磁盘持久化:
+        # 注册表 (JSON) 与证据库 (SQLite) 必须**同一代码、同一事务**地出现,
+        # SQLite 是唯一真相源。若纯内存工作区只写 JSON 不写 SQLite, 下一个
+        # 真 SQLite 工作区会据此 JSON 恢复出证据链悬空的材料, 在
+        # ``save_material_records`` 落 ``material_evidence`` 时触发外键冲突。
+        # 因此纯内存模式下注册表只在内存中存活 (不读、不写 JSON)。
+        self._persist_registry_enabled = persist_registry
         self._load_registry()
 
     # ------------------------------------------------------------------
@@ -921,6 +929,8 @@ class MaterialWorkflowService:
     # -- registry ------------------------------------------------------
 
     def _load_registry(self) -> None:
+        if not self._persist_registry_enabled:
+            return
         path = self._registry_path
         if not os.path.isfile(path):
             return
@@ -966,7 +976,13 @@ class MaterialWorkflowService:
         return adopted
 
     def _persist_registry(self) -> None:
-        """原子写入注册表 (确定性排序, 便于 diff 与审计)。"""
+        """原子写入注册表 (确定性排序, 便于 diff 与审计)。
+
+        纯内存模式 (``self._persist_registry_enabled is False``) 跳过磁盘写
+        入 —— 见 :meth:`__init__` 对 ``persist_registry`` 的注释。
+        """
+        if not self._persist_registry_enabled:
+            return
         payload = {
             "schema_version": REGISTRY_SCHEMA_VERSION,
             "course_id": self._course_id,
