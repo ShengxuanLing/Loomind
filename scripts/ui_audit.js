@@ -450,7 +450,7 @@ function dashboard() {
  * 夹具刻意放两门课, 其中一门**不是**当前课程 —— 这样"当前课程标记"和
  * "逐课程计数"才真的被渲染到, 而不是只有一个空壳。
  */
-function myCoursesRow(courseId, name, code, kp, pending, conflicts) {
+function myCoursesRow(courseId, name, code, kp, pending, conflicts, average) {
   return {
     course_id: courseId,
     name: name,
@@ -463,6 +463,7 @@ function myCoursesRow(courseId, name, code, kp, pending, conflicts) {
     },
     validation: { supported: kp - conflicts, unverified: 0, conflicted: conflicts },
     review: { confirmed: 0, pending: kp, rejected: 0, kept_unverified: 0 },
+    average_knowledge_score: average,
     evidence_total: 12,
     gaps: 0,
     last_session: {
@@ -482,8 +483,8 @@ function myCourses(overrides) {
         available: [COURSE_ID, 'course-2'],
       },
       courses: [
-        myCoursesRow(COURSE_ID, 'Algebra Lineal', 'ALG', 12, 3, 1),
-        myCoursesRow('course-2', 'Calculo', 'CAL', 8, 2, 0),
+        myCoursesRow(COURSE_ID, 'Algebra Lineal', 'ALG', 12, 3, 1, 0.5),
+        myCoursesRow('course-2', 'Calculo', 'CAL', 8, 2, 0, 0.9),
       ],
       totals: {
         counts: {
@@ -2483,6 +2484,90 @@ async function audit() {
       const oldDl = (healthOut.match(/<dl class="kv">/g) || []).length;
       check('knowledge health panel no longer uses the ungrouped <dl class="kv">',
         oldDl === 0, 'old-style dl count=' + oldDl);
+
+      // 平均支持分 (average_knowledge_score): 后端 ValidationSummary 有字段,
+      // 前端一度没有消费者。补的消费者必须: i18n 三语齐备且各不同、CSS 的
+      // meter 三规则在位; 默认夹具 (有 KP 但平均分缺失) 的 meter 行退回到 "—",
+      // 不把「无平均分」显示成「0 分」 (后端零 KP 返回 0.0, 语义不同, 故按
+      // knowledge_point_count 门控); 有平均分时画出带 aria-valuenow + fill-width
+      // + 两位小数的 meter (0.75 → 75% 宽 + 0.75)。
+      {
+        const i18n = vm.runInContext('I18N', await loadApp(routes(), 'zh'));
+        for (const lang of ['zh', 'es', 'ca']) {
+          check('val.average present and non-blank in ' + lang,
+            Boolean(i18n[lang]['val.average']), 'missing in ' + lang);
+        }
+        const av = ['zh', 'es', 'ca'].map((l) => i18n[l]['val.average']);
+        check('val.average differs across the three languages',
+          av[0] !== av[1] && av[1] !== av[2] && av[0] !== av[2], av.join(' | '));
+        check('css defines .kv-meter track', /\.kv-meter\s*\{/.test(CSS));
+        check('css defines .kv-meter-fill', /\.kv-meter-fill\s*\{/.test(CSS));
+        check('css defines .kv-meter-val', /\.kv-meter-val\s*\{/.test(CSS));
+        // 默认夹具 (knowledge_point_count=12, 但无 average) 的 meter 值行渲染 "—",
+        // 不含 kv-meter-val (有效 meter 才有), 标签仍在。
+        check('average row renders "—" when no average score (default fixture)',
+          /class="kv-meter-val"/.test(healthOut) === false
+            && /平均支持分/.test(healthOut),
+          'kv-meter-val present: ' + /class="kv-meter-val"/.test(healthOut)
+            + ' label present: ' + /平均支持分/.test(healthOut));
+        // 有平均分时: 0.75 → fill width 75% + aria-valuenow 0.75 + 两位小数。
+        const withAvg = Object.assign({}, dashboard());
+        withAvg.knowledge.summary.validation_summary.average_knowledge_score = 0.75;
+        const avgTable = routes();
+        avgTable['/api/dashboard'] = withAvg;
+        const avgOut = html(await renderPage(pageByName('dashboard'), avgTable, 'zh'));
+        check('average score meter renders fill width 75%',
+          /class="kv-meter-fill"[^>]*style="width:75%"/.test(avgOut), avgOut);
+        check('average score meter exposes aria-valuenow 0.75',
+          /class="kv-meter"[^>]*aria-valuenow="0\.75"/.test(avgOut), avgOut);
+        check('average score meter shows two-decimal value 0.75',
+          /class="kv-meter-val">0\.75<\/span>/.test(avgOut), avgOut);
+      }
+
+      // 概览「全部课程」行: 有知识点的行都画平均支持分 meter (品牌蓝, 表达
+      // 支持度多少), 低分行 (< 0.75) 多加 pill-warn「支持度偏低」徽章 + ov-row-
+      // low-score 行高亮。夹具 Algebra=0.5 (低, 标) / Calculo=0.9 (高, 不标),
+      // 各 2 门课, 所以恰好 1 个低分高亮。
+      {
+        const i18n = vm.runInContext('I18N', await loadApp(routes(), 'zh'));
+        for (const lang of ['zh', 'es', 'ca']) {
+          check('ov.lowScore present and non-blank in ' + lang,
+            Boolean(i18n[lang]['ov.lowScore']), 'missing in ' + lang);
+        }
+        check('css defines .ov-row-score', /\.ov-row-score\s*\{/.test(CSS));
+        check('css defines .ov-row-score-val', /\.ov-row-score-val\s*\{/.test(CSS));
+        check('css defines .ov-row-low-score', /\.ov-row-low-score/.test(CSS));
+        // 跑过侧边栏 → pageDashboard → loadGlobalDashboard (全局口径) → ovCourseRow。
+        const globalOut = html(await renderPage(pageByName('dashboard'), routes(), 'zh', true));
+        check('global overview renders a score meter on course rows',
+          /class="kv-meter"/.test(globalOut), 'kv-meter present: ' + /class="kv-meter"/.test(globalOut));
+        // 低分行 meter 填充 = 0.5 × 100 = 50%。
+        check('low-score row meter fill width is 50%',
+          /class="kv-meter-fill"[^>]*style="width:50%"/.test(globalOut), globalOut);
+        // 恰好 1 个低分高亮 (Algebra 0.5, Calculo 0.9 不标)。
+        const lowRows = (globalOut.match(/class="ov-row[^"]*ov-row-low-score[^"]*"/g) || []).length;
+        check('exactly one low-score course row highlight', lowRows === 1,
+          'low-score rows=' + lowRows);
+        // 低分徽章类是 "pill pill-warn" (与现有 mc.current 同款), 只出现一次。
+        const warnBadges = (globalOut.match(/class="pill pill-warn">支持度偏低<\/span>/g) || []).length;
+        check('low-score warning badge appears once', warnBadges === 1,
+          'warn badges=' + warnBadges);
+        // 非当前低分行由 warn-line 描左边 (当前行保留 accent 左边框, :not 避开)。
+        check('low-score row highlight does not collide with current accent (:not)',
+          /\.ov-row-low-score:not\(.ov-row-current\)\s*\{/.test(CSS), 'selector present');
+        // 平均支持分 meter 有入场「从左向右填满」动效: scaleX 关键帧, 由左向右展开。
+        check('css defines @keyframes ov-meter-fill starting at scaleX(0)',
+          /@keyframes ov-meter-fill\s*\{[^}]*from\s*\{[^}]*transform:\s*scaleX\(0\)/s.test(CSS),
+          'from scaleX(0) present');
+        check('css defines @keyframes ov-meter-fill ending at scaleX(1)',
+          /@keyframes ov-meter-fill[\s\S]*?to\s*\{[^}]*transform:\s*scaleX\(1\)/.test(CSS),
+          'to scaleX(1) present');
+        // 填充由左向右展开 (transform-origin: left), 不是从中心展开。
+        check('kv-meter-fill fills from the left (transform-origin)',
+          /\.kv-meter-fill\s*\{[^}]*transform-origin:\s*left/.test(CSS), 'origin left');
+        check('kv-meter-fill runs the ov-meter-fill animation',
+          /\.kv-meter-fill\s*\{[^}]*animation:\s*ov-meter-fill/.test(CSS), 'animation present');
+      }
     }
 
     // 请求数必须与数据量无关 (没有 N+1)
