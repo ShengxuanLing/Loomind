@@ -46,20 +46,70 @@ function aggregateDashboardData(myCourses) {
   };
 }
 
-/** 概览的一张统计格。 */
+/** 知识健康度的「平均支持分」格 (证据支持度组的最后一个指标)。
+ *
+ * ``average_knowledge_score`` 是后端 ``ValidationSummary`` 的字段 —— 证据对
+ * 知识点的支持程度在课程内 KPs 上的平均值, [0,1] —— 后端算了、但前端一度
+ * **没有消费者** (文档记录的真实缺口, 见 ``docs/security-audit`` 之外的
+ * ``validation_summary`` 缺口)。有知识点时画一个 0–1 细条 + 两位小数; 无
+ * 知识点时退回 "—": 后端在零 KPs 时也返回 0.0, 与「所有 KP 都零支持」语义
+ * 不同, 所以按 ``knowledge_point_count`` 门控, 不把「没数据」显示成「0 分」。
+ */
+function kvMeterRow(valid, rounded) {
+  if (!valid) return '<dd>' + esc('—') + '</dd>';
+  const pct = Math.max(0, Math.min(100, Math.round(Number(rounded) * 100)));
+  return '<dd>' +
+    '<span class="kv-meter" role="meter" aria-valuemin="0" aria-valuemax="1" ' +
+    'aria-valuenow="' + esc(rounded) + '">' +
+    '<span class="kv-meter-fill" style="width:' + pct + '%"></span></span>' +
+    ' <span class="kv-meter-val">' + esc(rounded) + '</span>' +
+    '</dd>';
+}
+
+/** 概览的一条统计格。 */
 function ovStat(label, value, hint) {
   return '<div class="stat"><div class="stat-label">' + esc(label) + '</div>' +
     '<div class="stat-value">' + esc(value) + '</div>' +
     (hint ? '<div class="stat-hint">' + esc(hint) + '</div>' : '') + '</div>';
 }
 
+/* 概览页「全部课程」行的「平均支持分」阈值 (证据支持度):
+ *
+ * ``knowledge_score`` 的取值是 {0.0(无证据), 0.5(1 条), 0.75(2 条), 0.9(3+ 条)}。
+ * ``0.75`` 是"平均 2 条证据"的扎实支持线: 平均低于它说明这门课的知识点普遍
+ * 只靠 1 条证据, 考前锚定不足 —— 这类课程用 ``pill-warn`` 标出来 (下方
+ * ``ov-low-score`` 高亮行边框), 让学习缺口一目了然。高于等于 0.75 的行不标,
+ * 避免多数课程都变红把阈值淹成噪声。
+ *
+ * 分数条本身每个有知识点的行都画 (品牌蓝, 只表达"支持度多少", 不预警), 方便
+ * 跨课程直接比较; 预警只靠徽章 + 行高亮承担, 两件事视觉分离。
+ */
+const LOW_SCORE_THRESHOLD = 0.75;
+
 /** 课程概况的一行: 课程名 + 关键计数徽章 (任务书 §4 的形状)。 */
 function ovCourseRow(row, isCurrent) {
   const counts = row.counts || {};
-  return '<a class="ov-row' + (isCurrent ? ' ov-row-current' : '') +
-    '" href="#/courses/' + encodeURIComponent(row.course_id) + '">' +
+  const avgScore = row.average_knowledge_score;
+  const haveKp = (counts.knowledge_points || 0) > 0;
+  const avgValid = haveKp && typeof avgScore === 'number' && Number.isFinite(avgScore);
+  const avgRounded = avgValid ? Number(avgScore).toFixed(2) : null;
+  const lowScore = avgValid && avgScore < LOW_SCORE_THRESHOLD;
+  const cls = 'ov-row' + (isCurrent ? ' ov-row-current' : '') + (lowScore ? ' ov-row-low-score' : '');
+  // 分数条: 有知识点才有意义 (与知识健康度组相同的门控)。
+  const score =
+    avgValid
+      ? '<span class="ov-row-score"' + (lowScore ? ' data-low="true"' : '') + '>' +
+          '<span class="kv-meter" role="meter" aria-valuemin="0" aria-valuemax="1" ' +
+            'aria-valuenow="' + esc(avgRounded) + '">' +
+            '<span class="kv-meter-fill" style="width:' + Math.round(avgScore * 100) + '%"></span></span>' +
+            ' <span class="ov-row-score-val">' + esc(avgRounded) + '</span>' +
+            (lowScore ? ' <span class="pill pill-warn">' + esc(t('ov.lowScore')) + '</span>' : '') +
+          '</span>'
+      : '';
+  return '<a class="' + cls + '" href="#/courses/' + encodeURIComponent(row.course_id) + '">' +
     '<div class="ov-row-head"><strong>' + esc(row.name || row.code || '') + '</strong>' +
     (isCurrent ? ' <span class="pill pill-ok">' + esc(t('mc.current')) + '</span>' : '') +
+    score +
     '<span class="tiny muted">' + esc(t('mc.count.sessions')) + ' ' +
     esc(fmtNumber(counts.sessions || 0)) + '</span></div>' +
     '<div class="ov-row-counts">' +
@@ -198,6 +248,11 @@ function pageDashboardCourseBody(data) {
   const validation = summary.validation_summary || {};
   const review = summary.review_summary || {};
   const coverage = summary.coverage || {};
+  // 平均支持分: 无 KPs 时 (有课程但装配出零知识点) 不显示成「0 分」, 退回 "—"。
+  const haveKp = (summary.knowledge_point_count || 0) > 0;
+  const avgScore = validation.average_knowledge_score;
+  const avgValid = haveKp && typeof avgScore === 'number' && Number.isFinite(avgScore);
+  const avgRounded = avgValid ? Number(avgScore).toFixed(2) : '—';
   const gaps = (data.gaps && data.gaps.gaps) || [];
   const counts = data.processing.by_status || {};
   const activeCounts = Object.keys(counts).sort().filter((k) => counts[k] > 0);
@@ -286,6 +341,7 @@ function pageDashboardCourseBody(data) {
     '<dt>' + t('val.supported') + '</dt><dd>' + esc(validation.validated || 0) + '</dd>' +
     '<dt>' + t('val.unverified') + '</dt><dd>' + esc(validation.unverified || 0) + '</dd>' +
     '<dt>' + t('val.conflicted') + '</dt><dd>' + esc(validation.conflicted || 0) + '</dd>' +
+    '<dt>' + t('val.average') + '</dt>' + kvMeterRow(avgValid, avgRounded) +
     '</dl></div>' +
     '<div class="kv-group">' +
     '<div class="kv-group-label">' + t('dashboard.health.review') + '</div>' +

@@ -733,6 +733,29 @@ h3 { font-size: var(--fs-md); font-weight: 600; margin: 0 0 6px; }
   margin-top: 6px;
 }
 
+/* 概览「全部课程」行的平均支持分: 品牌蓝 meter (表达"支持度多少", 不预警) +
+ * 两位小数。meter 宽度由 dashboard.js 内联 width 控制, 与知识健康度组复用同一条
+ * .kv-meter / .kv-meter-fill; label 走 --text-muted, 与计数 pill 的灰调同层。
+ * margin-left:auto 把它推到右侧 (与课堂计数并列), 与左侧课程名分离。
+ */
+.ov-row-score {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin-left: auto;
+}
+.ov-row-score-val {
+  color: var(--text-muted);
+  font-variant-numeric: tabular-nums;
+}
+
+/* 低分行 (平均支持分 < LOW_SCORE_THRESHOLD): 非当前时用警示细线描左边,
+ * 当前行保留 accent 左边框 —— 用 :not(.ov-row-current) 避开两者冲突。预警
+ * 主要靠分数行里的 pill-warn 徽章承担, 行描边只是副信号。*/
+.ov-row-low-score:not(.ov-row-current) {
+  border-left: 3px solid var(--warn-line);
+}
+
 /* 今日页按课程分组的分组头。没课的课程不出组 —— 空态只在整体没课时出现。 */
 .today-group { margin-bottom: var(--sp-3); }
 .today-group:last-child { margin-bottom: 0; }
@@ -947,6 +970,47 @@ label.field input, label.field select, label.field textarea { width: 100%; }
  * revisión") 比中文长一倍 —— 给 dt 补折行规则, 免得窄列里溢出卡片。*/
 .kv-group .kv dt { color: var(--text-muted); overflow-wrap: anywhere; }
 .kv-group .kv dd { font-variant-numeric: tabular-nums; }
+
+/* 知识健康度的「平均支持分」0–1 细条 (证据支持度组的最后一个指标,
+ * dashboard.js 的 kvMeterRow 输出)。复用「软底 + 同系细线」的 pill 词汇
+ * 做成行内小视觉: 轨道 = 软底 + 中性细线, 填充 = accent 色按百分比撑宽,
+ * 值列在右侧显示两位小数 (tabular-nums, 与同组 dd 对齐)。填宽由 dashboard.js
+ * 内联 `style="width:X%"` 控制; 深色模式走同一套变量, 无需另写覆写。*/
+.kv-meter {
+  display: inline-block;
+  width: 64px;
+  height: 8px;
+  vertical-align: middle;
+  background: var(--surface-2);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-pill);
+  overflow: hidden;
+}
+.kv-meter-fill {
+  display: block;
+  height: 100%;
+  background: var(--accent);
+  border-radius: var(--radius-pill);
+  transition: width 180ms ease;
+  /* 入场「从左向右填满」动效: 用 scaleX 而非改 width —— 关键帧只负责展开这个
+   * 动作, 不写死目标宽度; 最终宽度由元素自身内联 width 定, 所以任何 0%–100%
+   * 的行都从左端匀速展开到该宽度。概览一渲染 / 课程列表重排 (随课程变化),
+   * 每门课的支持分 meter 就依次读出来, 而不是瞬间钉死。
+   * prefers-reduced-motion 已在文件顶部被 animation-duration:0.001ms 一并关掉,
+   * 这里不重复处理。 */
+  transform-origin: left center;
+  animation: ov-meter-fill 480ms ease-out forwards;
+}
+
+/* 支持分 meter 的入场填充: scaleX 0→1 由左向右展开 (关键帧不绑定目标宽度)。 */
+@keyframes ov-meter-fill {
+  from { transform: scaleX(0); }
+  to   { transform: scaleX(1); }
+}
+.kv-meter-val {
+  color: var(--text);
+  font-variant-numeric: tabular-nums;
+}
 
 /* guia docent 卡片 (课程页, metadata.guia_* 驱动)。
  *

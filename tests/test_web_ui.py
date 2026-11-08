@@ -552,6 +552,16 @@ class TestDashboardEndpoint:
         assert status == 404
         assert payload["error"]["code"] == "NOT_FOUND"
 
+    def test_dashboard_validation_summary_carries_average_score(self, client, processed):
+        cid = processed["course_id"]
+        _, payload = client.get(f"/api/dashboard?course_id={cid}")
+        summary = payload["data"]["knowledge"]["summary"]
+        validation = summary.get("validation_summary") or {}
+        # 前端「平均支持分」消费者读的就是这个字段 —— 它必须从 dashboard
+        # 数据源可达, 否则 UI 消费者拿不到后端算好的平均分。
+        assert "average_knowledge_score" in validation, validation
+        assert 0.0 <= validation["average_knowledge_score"] <= 1.0
+
     def test_dashboard_reports_application_identity(self, client, course):
         _, payload = client.get("/api/dashboard")
         assert payload["data"]["application"] == APPLICATION_NAME
