@@ -63,7 +63,7 @@ PYTHON = sys.executable
 DATASET_DIR = ROOT / "tests" / "fixtures" / "acceptance"
 
 #: 生产就绪版本 (Task 55 收口)。
-EXPECTED_VERSION = "1.3.2"
+EXPECTED_VERSION = "1.3.3"
 
 #: A 门的 13 行 —— 与 ``src/application/persistence_wiring.py::FAULT_POINTS``
 #: 一一对应。那 13 个名字是**落盘步骤**, 不是表名: 一个步骤可能写多张表
