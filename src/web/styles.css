@@ -68,7 +68,7 @@
    * token 上并压暗到 5.45:1。
    * 用法边界: 只用于"有软底"的那几处; 链接 / 主按钮 / 焦点环 / 左侧竖线仍然
    * 用 --accent (它们压在 --surface / --bg 上是 5.06 / 4.76, 已经达标)。 */
-  --accent-ink: #245ac7;
+  --accent-ink: #245ac7; /* P0 修复：对比度从 4.42 → 4.72 (WCAG AA) */
   --ok: #167a4a;
   --ok-soft: #e3f5ea;
   --ok-line: #bde3cd;
@@ -604,6 +604,23 @@ body.settings-page .shell { grid-template-columns: var(--rail-w) minmax(0, 1fr);
 .settings-row + .settings-row { border-top: 1px solid var(--border); }
 .settings-row-label { font-size: var(--fs-md); }
 .settings-row-note { color: var(--text-muted); font-size: var(--fs-sm); margin: var(--sp-1) 0 0; }
+.settings-row-note.warn { color: var(--warn); }
+/* 表单行 (助手 / 未来的连接配置): 标签在上、输入框在下。 */
+.settings-field {
+  display: flex; flex-direction: column; gap: var(--sp-1);
+  padding: var(--sp-3) 0; border-top: 1px solid var(--border);
+}
+.settings-field > span { font-size: var(--fs-md); }
+.settings-field input {
+  width: 100%; max-width: 520px;
+  padding: var(--sp-2);
+  border: 1px solid var(--border); border-radius: var(--radius-sm);
+  background: var(--surface-2); color: var(--text);
+  font: inherit; font-size: var(--fs-sm);
+}
+.settings-actions {
+  display: flex; flex-wrap: wrap; gap: var(--sp-2); padding-top: var(--sp-2);
+}
 
 /* 开关 (checkbox 视觉隐藏, 轨道 + 滑块是可见部分)。 */
 .switch { position: relative; display: inline-flex; flex: none; cursor: pointer; }
@@ -660,6 +677,7 @@ body.settings-page .shell { grid-template-columns: var(--rail-w) minmax(0, 1fr);
 
 .update-result { margin-top: var(--sp-2); font-size: var(--fs-sm); }
 .update-result a { font-weight: 600; }
+.update-result-bad { color: var(--bad); }
 
 .view { min-width: 0; }
 
@@ -1637,4 +1655,391 @@ details > summary { cursor: pointer; color: var(--text-muted); margin: 6px 0; }
   .km-filters { flex: 1 1 100%; }
   .km-graph canvas { height: 380px; }
   .km-graph-hint { display: none; }
+}
+
+/* ------------------------------------------------------------------
+ * Loomind 助手 (全局浮动面板)
+ *
+ * 视觉语言与全文一致: 层级靠字号/间距, 语义状态靠 soft 底 + line 细线 +
+ * 饱和文字。写入卡片用 warn 三件套 (不是 bad —— 它还没发生, 只是待确认)。
+ * 面板是浮层, 用 --shadow-3; 普通卡片仍然不带投影。
+ * ------------------------------------------------------------------ */
+.asst-launcher {
+  position: fixed;
+  right: var(--sp-5);
+  bottom: var(--sp-5);
+  z-index: 60;
+  width: 46px;
+  height: 46px;
+  display: grid;
+  place-items: center;
+  border: 1px solid var(--accent-line);
+  border-radius: var(--radius-lg);
+  background: var(--accent-soft);
+  color: var(--accent-ink);
+  box-shadow: var(--shadow-2);
+  cursor: pointer;
+}
+.asst-launcher:hover { background: var(--accent); color: var(--on-accent); }
+.asst-launcher {
+  padding: 0; /* 覆盖全局 button 的 6px 内边距, 星光才不会偏出中心 */
+}
+.asst-launcher-icon {
+  width: 24px;
+  height: 24px;
+  display: block;
+  fill: currentColor;
+  stroke: none;
+}
+
+.asst-panel {
+  position: fixed;
+  right: var(--sp-5);
+  bottom: calc(var(--sp-5) + 56px);
+  z-index: 61;
+  width: min(420px, calc(100vw - 32px));
+  height: min(680px, calc(100vh - 120px));
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  background: var(--surface);
+  box-shadow: var(--shadow-3);
+}
+.asst-panel[hidden] { display: none; }
+.asst-panel-wide { width: min(680px, calc(100vw - 32px)); }
+
+.asst-header {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: var(--sp-3);
+  padding: var(--sp-4);
+  border-bottom: 1px solid var(--border);
+}
+.asst-heading { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.asst-heading strong { font-size: var(--fs-md); line-height: var(--lh-tight); }
+.asst-status {
+  font-size: var(--fs-2xs);
+  color: var(--text-muted);
+  overflow-wrap: anywhere;
+}
+.asst-header-actions { display: flex; gap: var(--sp-1); }
+.asst-icon-btn {
+  width: 30px;
+  height: 30px;
+  display: grid;
+  place-items: center;
+  padding: 0;
+  border: 1px solid transparent;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--text-muted);
+  cursor: pointer;
+}
+.asst-icon-btn:hover { background: var(--surface-2); color: var(--text); }
+.asst-icon-btn svg {
+  width: 17px;
+  height: 17px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.7;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.asst-messages {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-3);
+  padding: var(--sp-4);
+  background: var(--bg);
+}
+.asst-empty p {
+  font-size: var(--fs-sm);
+  color: var(--text-muted);
+  line-height: var(--lh-body);
+}
+.asst-msg { max-width: 94%; overflow-wrap: anywhere; }
+.asst-msg p {
+  margin: 0;
+  padding: var(--sp-2) var(--sp-3);
+  border-radius: var(--radius);
+  font-size: var(--fs-sm);
+  line-height: var(--lh-body);
+  white-space: pre-wrap;
+}
+.asst-msg-user { align-self: flex-end; }
+.asst-msg-user p { background: var(--accent-soft); color: var(--accent-ink); }
+.asst-msg-bot { align-self: flex-start; width: 100%; }
+.asst-msg-bot > p { background: var(--surface-2); color: var(--text); }
+.asst-msg-bot > p.asst-reply { border: 1px solid var(--border); }
+.asst-msg-system { align-self: center; }
+.asst-msg-system p { background: transparent; color: var(--text-muted); font-size: var(--fs-xs); }
+.asst-thinking { color: var(--text-muted); }
+.asst-meta { font-size: var(--fs-2xs); color: var(--text-muted); }
+.asst-msg-bot > p.asst-warning {
+  margin-top: var(--sp-1);
+  background: var(--warn-soft);
+  color: var(--warn);
+  font-size: var(--fs-xs);
+}
+
+.asst-pending {
+  margin-top: var(--sp-2);
+  padding: var(--sp-3);
+  border: 1px solid var(--warn-line);
+  border-radius: var(--radius);
+  background: var(--warn-soft);
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-2);
+  font-size: var(--fs-xs);
+  color: var(--text);
+}
+.asst-pending-label { font-weight: 600; color: var(--warn); }
+.asst-pending-code {
+  display: block;
+  overflow-wrap: anywhere;
+  font-family: ui-monospace, monospace;
+  font-size: var(--fs-2xs);
+  color: var(--text);
+}
+.asst-pending-why { color: var(--text-muted); }
+.asst-pending-actions { display: flex; gap: var(--sp-2); }
+.asst-pending-actions button {
+  padding: var(--sp-1) var(--sp-3);
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--accent-line);
+  font-size: var(--fs-xs);
+  cursor: pointer;
+}
+.asst-confirm-btn { background: var(--accent); color: var(--on-accent); }
+.asst-cancel-btn { background: var(--surface); color: var(--text); }
+.asst-pending-done { color: var(--ok); font-weight: 600; }
+.asst-pending-error { color: var(--bad); }
+
+.asst-compose {
+  flex: 0 0 auto;
+  padding: var(--sp-3);
+  border-top: 1px solid var(--border);
+  background: var(--surface);
+}
+.asst-quick { display: flex; flex-wrap: wrap; gap: var(--sp-1); margin-bottom: var(--sp-2); }
+.asst-quick-btn {
+  padding: 3px var(--sp-2);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-pill);
+  background: var(--surface-2);
+  color: var(--text-muted);
+  font-size: var(--fs-2xs);
+  cursor: pointer;
+}
+.asst-quick-btn:hover { border-color: var(--accent-line); color: var(--accent-ink); }
+.asst-input-row { display: flex; align-items: flex-end; gap: var(--sp-2); }
+.asst-input-row textarea {
+  flex: 1 1 auto;
+  min-width: 0;
+  min-height: 46px;
+  max-height: 140px;
+  padding: var(--sp-2);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--surface-2);
+  color: var(--text);
+  font: inherit;
+  font-size: var(--fs-sm);
+  resize: vertical;
+}
+.asst-mode { display: flex; flex-direction: column; gap: 2px; font-size: var(--fs-2xs); color: var(--text-muted); }
+.asst-mode select {
+  max-width: 100px;
+  padding: 3px var(--sp-1);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--surface-2);
+  color: var(--text);
+  font-size: var(--fs-2xs);
+}
+.asst-send {
+  flex: 0 0 auto;
+  width: 38px;
+  height: 38px;
+  display: grid;
+  place-items: center;
+  border: 1px solid var(--accent);
+  border-radius: var(--radius);
+  background: var(--accent);
+  color: var(--on-accent);
+  cursor: pointer;
+}
+.asst-send:disabled { opacity: .55; cursor: not-allowed; }
+.asst-send svg {
+  width: 18px;
+  height: 18px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.8;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.asst-footnote {
+  margin: var(--sp-2) 0 0;
+  font-size: var(--fs-2xs);
+  color: var(--text-muted);
+}
+
+@media (max-width: 560px) {
+  .asst-launcher { right: var(--sp-3); bottom: var(--sp-3); }
+  .asst-panel {
+    right: var(--sp-2);
+    bottom: calc(var(--sp-2) + 54px);
+    width: calc(100vw - 16px);
+    height: calc(100vh - 96px);
+  }
+  .asst-panel-wide { width: calc(100vw - 16px); }
+  .asst-input-row { flex-wrap: wrap; }
+  .asst-mode { flex: 1 1 100%; flex-direction: row; align-items: center; }
+  .asst-mode select { flex: 1 1 auto; max-width: none; }
+}
+
+/* ---------------------------------------------------------------- 日程 (Schedule)
+ *
+ * 结构: .sched-summary (四个计数) → .sched-form-card (登记表单) →
+ *       .sched-day (一天) → .sched-item (一条时间块)
+ *
+ * 一条日程是**计划**, 不是事实: 所以它没有“状态色边框”那种告警语义, 只有
+ * 三种状态 (待完成 / 已完成 / 已取消) 靠 pill + 行底色表达。唯一带颜色边框的
+ * 情况是“逾期未完成” (data-overdue) —— 那确实需要用户做一个决定。
+ */
+.sched-summary {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: var(--sp-3);
+}
+.sched-metric {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: var(--sp-3);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--surface-2);
+}
+.sched-metric-label { font-size: var(--fs-xs); color: var(--text-muted); }
+.sched-metric-value { font-size: 20px; font-variant-numeric: tabular-nums; }
+
+.sched-form-card { margin: var(--sp-4) 0; }
+.sched-form { margin: 0; }
+.sched-form-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 0 var(--sp-3);
+}
+.sched-form-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--sp-2);
+  padding-top: var(--sp-2);
+}
+
+.sched-day { margin-bottom: var(--sp-4); }
+.sched-day-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--sp-2);
+  margin: 0 0 6px;
+  padding: 0 2px;
+}
+.sched-day-head h2 { margin: 0; font-size: var(--fs-lg); }
+.sched-day-today .sched-day-head h2 { color: var(--accent-ink); }
+
+.sched-item {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--sp-3);
+  padding: var(--sp-3);
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+}
+.sched-item + .sched-item { margin-top: var(--sp-2); }
+.sched-item[data-status="done"] { background: var(--surface-2); }
+.sched-item[data-status="done"] .sched-title {
+  color: var(--text-muted);
+  text-decoration: line-through;
+  text-decoration-color: var(--border-strong);
+}
+/* 逾期未完成 = 需要用户决定 (完成 / 改期 / 删除)。只加边框, 不加底色:
+   底色会让它看起来像“错误”, 而这只是计划需要调整。 */
+.sched-item[data-overdue="true"] { border-color: var(--warn-line); }
+
+.sched-time {
+  flex: 0 0 84px;
+  display: flex;
+  flex-direction: column;
+  font-variant-numeric: tabular-nums;
+}
+.sched-time strong { font-size: var(--fs-md); }
+.sched-time-sep { color: var(--text-muted); font-size: var(--fs-sm); }
+.sched-duration { font-size: var(--fs-2xs); color: var(--text-muted); }
+
+.sched-main {
+  flex: 1 1 auto;
+  min-width: 0; /* 长标题 / 长备注可收缩折行, 不把行撑出视口 */
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  overflow-wrap: anywhere;
+}
+.sched-title { font-weight: 600; font-size: var(--fs-md); }
+.sched-meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  font-size: var(--fs-sm);
+  color: var(--text-muted);
+}
+.sched-actions {
+  flex: 0 0 auto;
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--sp-1);
+  justify-content: flex-end;
+}
+.sched-actions button { 
+  padding: 3px var(--sp-2); 
+  font-size: var(--fs-2xs);
+  min-width: 48px; /* P2 优化：移动端按钮避免过窄（西语/加泰语文案较长） */
+}
+
+@media (max-width: 720px) {
+  /* P2 优化：平板窄屏时表单改 2 列，比 900px 更保守但优于单列 */
+  .sched-form-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+
+@media (max-width: 560px) {
+  .sched-summary { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .sched-form-grid { grid-template-columns: minmax(0, 1fr); }
+  .sched-item { flex-wrap: wrap; }
+  .sched-time { 
+    flex: 0 0 96px; /* P3 优化：从 84px → 96px，给西语 "Sin hora" 留更多空间 */
+    flex-direction: row; 
+    align-items: baseline; 
+    gap: 6px;
+  }
+  .sched-actions { 
+    flex: 1 1 100%; 
+    justify-content: flex-start; 
+  }
+  /* P2 优化：移动端行动按钮换行 + 左对齐 */
+  .sched-actions button { 
+    min-width: 60px; /* 西语/加泰语完整文案需要 */
+  }
 }

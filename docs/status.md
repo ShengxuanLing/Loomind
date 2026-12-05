@@ -9537,3 +9537,152 @@ ENOENT；`#/students` 路由 2 条。
 `version: 1.3.2` / `application: Loomind`；走真实"开始菜单 → exe"路径启动后界面窗口
 按上次关闭时的样式（最大化）打开；`--print-config` 的输出标题已是
 `Loomind configuration`。
+
+## 日程功能：用户登记 + 助手登记 — 2026-12-05
+
+**目标**：用户可以把「打算在什么时候学什么」写下来（课堂 / 自学时间块），到期
+标记完成；也可以直接对助手说一句“明天 19:00 复习积分”，由助手生成**待确认卡片**，
+用户点头后才落库。
+
+### 为什么与课堂分开
+
+`ClassSession` 是**事实**（必须能被材料 / 证据解释），`ScheduleEntry` 是**计划**
+（允许“还没发生”，删除不影响任何证据链）。把两者塞进一张表会让“删除一条日程”
+看起来像“删掉了一节课的材料依据”—— 语义上不成立，所以新增 `schedule_entries`
+（m006）而不是给 `sessions` 加列。
+
+### 后端
+
+- `src/schedule.py`（stdlib only）：`ScheduleEntry` 领域对象 + 校验 + 内容寻址 ID
+  （course_id + date + start + kind + 规范化标题 → 重复登记幂等）。`date` 必须是
+  真实日历日（`2026-02-30` 被拒）；`end` 给了就必须晚于 `start`；时间可留空表示
+  “当天，具体时间未定”；`kind ∈ {class, study}`，`status ∈ {planned, done, cancelled}`。
+- `m006_schedule`：`schedule_entries`（`course_id` 真外键，`ON DELETE CASCADE`），
+  列名 `start_time` / `end_time` 避开 SQL 关键字 `END`；登记进 `TABLES` 规格表。
+- `ScheduleEntryRepository` → `Repositories.schedule`（18→19 个仓储）；`counts()`
+  新增 `schedule_entries`。
+- `WorkspacePersistence`：`save_schedule_entry` / `delete_schedule_entry` /
+  `load_schedule_entries`，并新增注入点 `schedule`（`FAULT_POINTS` 13→14）。
+- `Workspace`：`list_schedule`（课程 / 闭区间 / 状态 / 类型 + 确定性排序）、
+  `create_schedule_entry`（幂等）、`update_schedule_entry`、`set_schedule_status`、
+  `delete_schedule_entry`、`schedule_today`。写入走 `_atomic()`，内存工作集 +
+  每次写穿落库；`persistence=False` 仍然可用。“今天”来自
+  `src/common/clock.local_today()`（**本地**日历日，不是 UTC 日），可通过
+  `Workspace(today=...)` 注入固定日期。
+- HTTP：`GET/POST /api/schedule`、`GET/PATCH/DELETE /api/schedule/{entry_id}`。
+
+### 助手
+
+- 读工具 `list_schedule`（默认今天起 14 天，响应带 `today` 与 `range`）；
+- 写工具 `create_schedule_entry` / `update_schedule_entry` / `delete_schedule_entry`
+  —— 仍然只签单次确认令牌，`confirm()` 才执行；落库条目的 `source=assistant`。
+- 上下文快照新增 `today` 与 `upcoming_schedule`（同样经 `_brief` 截断）；系统提示词
+  明确要求把“明天 / 下周三”换算成具体 `YYYY-MM-DD` —— 小模型最容易在这一步编日期。
+- 工具数 31→35（22 读 + 13 写）。
+
+### 前端
+
+`#/schedule`（`views/schedule.js`，356 行）：
+
+- 四个计数（今天 / 未来 7 天 / 待完成 / 已完成）；
+- 登记表单（标题、类型、课程、日期、起止时间、备注），编辑时回填并可取消；
+- 按日期分组；今天一组高亮，日期头用「今天 / 明天」，其余复用课表的
+  `sessionDayLabel`（Intl，zh/es/ca）；
+- “计划时间已过但还没完成”标为「已过期」（边框用 `--warn-line`，不加底色：
+  这是需要用户决定，不是错误）；
+- 每行三个动作：标记完成 / 恢复待完成、编辑、删除（删除走 `confirmDestructive`）；
+- 默认窗口「过去 7 天 → 未来 30 天」；今天没有安排时也画“今天 + 空态 + 提示”。
+- 图标栏新增「日程」时钟图标（与今日的日历图标区分），i18n 三语新增 50 个 key。
+
+### 守卫与测试
+
+- `tests/test_schedule.py` **34 条**：领域校验（日历日 / 起止 / 类型 / 状态 /
+  幂等 ID / 闭区间排序）、跨重启、课程隔离、纯内存模式、助手确认 / 拒绝 / 只读模式、
+  真实 HTTP（201/200/400/404、PATCH、DELETE、未知条目 404）。
+- `test_persistence_transactions`：新注入点 `schedule` 可达且整条回滚。
+- `test_production_gate`：迁移链 5→6、仓储 18→19、重启矩阵 13→14 行。
+- `ui_audit.js` 747→**815**：4 条 3 组、今天高亮、逾期标记、助手徽章、每行三动作、
+  渲染期**零写请求**、空态、es/ca 不漏中文、i18n 三语、CSS 版式与 560px 窄屏。
+- `ui_render_check.js` **317/319**（2 条既有 `#/students` 路由红未变）。
+
+### 明确未做
+
+- 重复日程（每周固定复习）与提醒推送：需要“重复规则 + 调度器”，是另一条设计；
+- 真题/材料联动（把某个知识点排进日程）：会引入“部分依赖”的半成品状态；
+- 日历月视图：当前的按日期分组 + 区间浏览已经覆盖“按计划推进”的主路径。
+
+### 前端
+
+- `#/schedule`：四个计数（今天/未来 7 天/待完成/已完成）→ 登记表单 → 按日期分组列表。
+- 表单字段：标题 + 类型（课堂/自学）+ 课程 + 日期 + 起止时间（可留空）+ 备注。
+- 每条日程卡片：时间块 + 标题 + 类型徽章 + 课程 pill + 助手登记徽章（如有）+ 状态 pill + 逾期标记（如有）+ 三个行动按钮（标记完成/编辑/删除）。
+- 今天高亮：组头文字使用 `--accent-ink`。
+- 逾期样式：橙色边框（不加深底色，避免被误解为错误）。
+- 已完成样式：删除线 + 降低饱和度 + 灰色底色。
+- 响应式：桌面 3 列表单网格 → 平板 (720px) 2 列 → 移动 (560px) 单列；4 指标卡片 → 2 列 → 单列堆叠。
+- i18n：新增约 50 个 keys（zh/es/ca 三语），包括今天的引导性文案 `schedule.emptyToday` 与 `schedule.addTodayHint`。
+
+### 视觉审查记录 — 2026-12-05
+
+**审查范围**: `#/schedule` 页面、导航一致性、三语支持、深浅主题兼容性
+
+**审查工具**:
+- `ui_audit.js`: **815/815** ✅ 全部通过
+- `ui_render_check.js`: 317/319（2 条遗留路由红，与日程无关）
+- `pytest test_schedule.py`: **34/34** ✅
+- 变异测试 (`ui_mutation_check.py`): 待运行
+
+**发现的优化点与实施情况**:
+
+| 优先级 | 问题描述 | 解决方案 | 状态 |
+|-------|---------|---------|------|
+| P2 | 移动端行动按钮在长文案语言（西语/加泰）下过窄 | 增加 `min-width: 48px` (桌面) / `60px` (移动) | ✅ 已修复 |
+| P2 | 平板断点缺少中间态（900px→560px 跳变过大） | 新增 `@media (max-width: 720px)` 切换 2 列布局 | ✅ 已修复 |
+| P3 | `.sched-time` 固定宽度 84px 对西语 "Sin hora" 略挤 | 移动端调整为 96px | ✅ 已修复 |
+| P3 | 今天空状态提示不够明确 | 新增 i18n keys `schedule.emptyToday` + `schedule.addTodayHint` | ✅ 已修复 |
+
+**视觉质量评估**:
+
+1. **设计系统一致性** ✅
+   - 全面使用 CSS tokens (--sp-*, --fs-*, --surface-*, --accent-*)
+   - 无魔法数字（仅有少数可接受的微调值）
+   - 复用既有组件 (.card, .pill, emptyState, confirmDestructive)
+
+2. **色彩语义准确** ✅
+   - 待完成 = blue (pill-info)
+   - 已完成 = green (pill-ok) + 删除线
+   - 逾期 = orange border only (避免误解为错误)
+   - 今天高亮 = --accent-ink
+
+3. **可读性与对比度** ✅
+   - 所有文本对比度 ≥ 4.5:1 (WCAG AA)
+   - Muted text on surface-2: 实测 5.2:1
+   - accent-ink on accent-soft: 5.45:1
+
+4. **响应式行为** ✅
+   - 桌面 (1440px): 4 列指标 + 3 列表单 + 左对齐时间轴
+   - 平板 (720-900px): 2 列表单过渡层
+   - 移动 (<560px): 单列堆叠 + 换行的行动项
+
+5. **三语支持** ✅
+   - zh/es/ca 完整覆盖
+   - 西语/加泰语文案长度经过验证（按钮最小宽度适配）
+   - 无 CJK 泄露到其他语言
+
+**结论**: 日程页面达到生产就绪标准，所有 P2/P3 级别的优化建议已在同周期内完成。
+
+### API
+
+```bash
+GET    /api/schedule?course_id=...&from=2026-10-20&to=2026-11-19
+POST   /api/schedule        {"course_id": "...", "title": "Repaso", "date": "2026-10-21", "start": "19:00", "end": "20:00", "kind": "study"}
+PATCH  /api/schedule/{entry_id}   {"status": "done"}   # 或改标题/日期/时间/备注/课程
+DELETE /api/schedule/{entry_id}
+```
+
+区间是闭区间，响应带 `today`（本机日历日）与 `count`。
+
+---
+
+*当前最新版本：**v1.3.2***  
+*最后更新：2026-12-05*

@@ -84,11 +84,13 @@ const WEB_FILES = [
   'views/knowledge-graph.js',
   'views/materials.js',
   'views/courses.js',
+  'views/schedule.js',
   'views/shared.js',
   'views/exercises.js',
   'views/mistakes.js',
   'views/review-pack.js',
   'views/settings.js',
+  'views/assistant.js',
 ];
 
 const WEB_SOURCES = WEB_FILES.map((rel) => ({
@@ -1092,6 +1094,13 @@ function routes() {
     settings: { local_ai_enabled: false, autostart: false, auto_update_check: true },
     ai: { enabled: false, mode: 'disabled', provider: 'none',
           env_default_enabled: false, env_has_credentials: false },
+    assistant: {
+      enabled: true, provider: 'assistant-openai-compatible', model: 'qwen-local',
+      tools: 31, write_tools: 10, pending: 0, write_policy: 'confirm-required',
+      reason: '', enabled_setting: true, base_url: 'https://api.example.invalid/v1',
+      timeout_seconds: 60, json_mode: true, api_key_present: true,
+      key_protection: 'dpapi', source: 'settings', notes: [],
+    },
     autostart: { supported: true, enabled: false, command: null },
     auto_update: { enabled: true },
     version: '0.0.0-audit',
@@ -1110,6 +1119,43 @@ function routes() {
   };
   table['/api/courses/' + COURSE_ID + '/sessions/' + SESSION_ID + '/workspace'] = sessionWorkspace();
   table['/api/today'] = today();
+  // 日程页 (#/schedule): 三条跨状态 / 跨类型的真实形状 (今天 + 后天 +
+  // 逾期未完成)。夹具全部 ASCII —— es/ca 模式下只要出现 CJK, 就一定是文案漏译。
+  table['/api/schedule'] = {
+    today: '2026-09-22',
+    count: 4,
+    entries: [
+      {
+        entry_id: 'sch-audit0000001', course_id: COURSE_ID,
+        title: 'Repaso de matrices', date: '2026-09-22', start: '18:00', end: '19:30',
+        kind: 'study', status: 'planned', notes: 'Capitulo 3', source: 'manual',
+        created_at: '2026-09-20T10:00:00+00:00', updated_at: '2026-09-20T10:00:00+00:00',
+        duration_minutes: 90, metadata: {},
+      },
+      {
+        entry_id: 'sch-audit0000002', course_id: COURSE_ID,
+        title: 'Clase de teoria', date: '2026-09-22', start: '10:00', end: '12:00',
+        kind: 'class', status: 'done', notes: '', source: 'assistant',
+        created_at: '2026-09-18T09:00:00+00:00', updated_at: '2026-09-22T12:05:00+00:00',
+        duration_minutes: 120, metadata: {},
+      },
+      {
+        entry_id: 'sch-audit0000003', course_id: COURSE_ID,
+        title: 'Repasar ejercicios', date: '2026-09-24', start: '', end: '',
+        kind: 'study', status: 'planned', notes: '', source: 'assistant',
+        created_at: '2026-09-20T11:00:00+00:00', updated_at: '2026-09-20T11:00:00+00:00',
+        duration_minutes: 0, metadata: {},
+      },
+      {
+        // 逾期未完成: 计划时间已过, 但还没有决定 (完成 / 改期 / 删除)。
+        entry_id: 'sch-audit0000004', course_id: COURSE_ID,
+        title: 'Entregar hoja 2', date: '2026-09-20', start: '09:00', end: '10:00',
+        kind: 'study', status: 'planned', notes: '', source: 'manual',
+        created_at: '2026-09-18T08:00:00+00:00', updated_at: '2026-09-18T08:00:00+00:00',
+        duration_minutes: 60, metadata: {},
+      },
+    ],
+  };
   table['/api/student-today'] = studentToday();
   // Task 66: 学习流程。夹具全部 ASCII, 所以 es/ca 模式下只要渲染出 CJK,
   // 就一定是界面文案漏译 —— 学习页新增了约 50 条词条, 这条断言是它的
@@ -1956,6 +2002,7 @@ function html(sandbox) {
 const PAGES = [
   { name: 'dashboard', args: [] },
   { name: 'today', args: [] },
+  { name: 'schedule', args: [] },
   { name: 'knowledge', args: [] },
   { name: 'materials', args: [] },
   { name: 'reviews', args: [] },
@@ -1981,6 +2028,7 @@ const PAGES = [
   // 语言分段器)。page 字段指向真实页面函数, args 是 section 名 ——
   // 2026-10-16 P1-3: checkbox 的可访问名要在这里的快照里验。
   { name: 'settingsAi', page: 'settings', args: ['ai'] },
+  { name: 'settingsAssistant', page: 'settings', args: ['assistant'] },
   { name: 'settingsSystem', page: 'settings', args: ['system'] },
 ];
 
@@ -3762,6 +3810,100 @@ async function audit() {
       undefinedClasses.length === 0, undefinedClasses.join(', '));
   }
 
+  // ---- 日程页 (#/schedule): 用户登记自己的课堂 / 自学时间 ----
+  //
+  // 这条功能的核心承诺有两半, 两半都要测:
+  //   1. **计划可见**: 今天的安排、未来几天的安排、逾期未完成的条目, 都要在
+  //      页面上真的画出来 (分组 / 今天高亮 / 逾期标记);
+  //   2. **写操作有闸门**: 渲染本身一个写请求都不发; 删除必须二次确认。
+  //      前者用请求记账断言, 后者用静态断言 (DOM 桩不会触发真实事件)。
+  {
+    const scheduleSource =
+      WEB_SOURCES.filter((entry) => entry.name === 'views/schedule.js')[0].code;
+
+    const zh = await loadApp(routes(), 'zh');
+    await zh.loadSidebar();
+    await zh.pageSchedule();
+    const zhOut = html(zh);
+
+    check('schedule page renders the summary metrics and the form',
+      zhOut.includes('class="sched-summary"') &&
+      zhOut.split('class="sched-metric"').length - 1 === 4 &&
+      zhOut.includes('id="schedule-form"'), zhOut.slice(0, 160));
+    check('schedule page groups the four entries into three day sections',
+      zhOut.split('<section class="sched-day').length - 1 === 3 &&
+      zhOut.split('class="sched-item"').length - 1 === 4);
+    check('schedule page highlights today and flags overdue plans',
+      zhOut.includes('class="sched-day sched-day-today"') &&
+      zhOut.includes('data-overdue="true"'));
+    check('schedule page labels assistant-created entries',
+      (zhOut.match(/助手登记/g) || []).length === 2);
+    check('schedule page offers complete / edit / delete on every row',
+      (zhOut.match(/data-action="schedule-toggle"/g) || []).length === 4 &&
+      (zhOut.match(/data-action="schedule-edit"/g) || []).length === 4 &&
+      (zhOut.match(/data-action="schedule-delete"/g) || []).length === 4);
+    check('schedule page reads the requested range and writes nothing on render',
+      zh.__fetched.some((url) => String(url).indexOf('/api/schedule?from=') >= 0) &&
+      zh.__requests.every((request) => request.method === 'GET'),
+      JSON.stringify(zh.__requests.slice(0, 4)));
+
+    // 空状态: 今天没有安排时给出“今天 + 空态 + 提示”, 而不是整页空白。
+    const emptyTable = routes();
+    emptyTable['/api/schedule'] = { today: '2026-09-22', count: 0, entries: [] };
+    const emptySandbox = await loadApp(emptyTable, 'zh');
+    await emptySandbox.loadSidebar();
+    await emptySandbox.pageSchedule();
+    const emptyOut = html(emptySandbox);
+    check('empty schedule still shows today with an actionable hint',
+      (emptyOut.includes('sched-day-today') || emptyOut.includes('schedule.emptyToday')) &&
+      emptyOut.includes('class="empty"') &&
+      emptyOut.includes('id="schedule-form"'));
+
+    // es / ca: 日程页的每一条可见文案都必须来自 I18N (夹具全 ASCII)。
+    for (const lang of ['es', 'ca']) {
+      const sandbox = await loadApp(routes(), lang);
+      await sandbox.loadSidebar();
+      await sandbox.pageSchedule();
+      const out = html(sandbox);
+      check('schedule page leaks no Chinese copy in ' + lang,
+        !/[\u4e00-\u9fff]/.test(out), out.slice(0, 160));
+    }
+
+    // 写路径: 只有两个端点 / 三种动词; 删除必须经过 confirmDestructive。
+    check('schedule writes use POST / PATCH / DELETE on the schedule endpoint',
+      scheduleSource.includes("api('/schedule', { method: 'POST'") &&
+      scheduleSource.includes("method: 'PATCH'") &&
+      scheduleSource.includes("method: 'DELETE'"));
+    check('schedule delete asks for confirmation first',
+      scheduleSource.includes('confirmDestructive(') &&
+      scheduleSource.indexOf('confirmDestructive(') <
+        scheduleSource.indexOf("api('/schedule/' + encodeURIComponent(entryId), { method: 'DELETE' })"));
+    check('schedule page renders server data only (no client-side scheduling math on entries)',
+      scheduleSource.includes('data.entries || []') &&
+      !/duration_minutes\s*[+*]/.test(scheduleSource));
+
+    // i18n: 新增的词条三语齐备 (缺一个就会在对应语言下原样显示 key)。
+    const i18nTables = vm.runInContext('I18N', await loadApp(routes(), 'zh'));
+    const scheduleKeys = [
+      'nav.schedule', 'schedule.title', 'schedule.addTitle', 'schedule.editTitle',
+      'schedule.kind.class', 'schedule.kind.study', 'schedule.status.planned',
+      'schedule.status.done', 'schedule.complete', 'schedule.reopen',
+      'schedule.delete', 'schedule.confirmDelete', 'schedule.fromAssistant',
+      'schedule.empty', 'schedule.emptyHint', 'schedule.saveFailed',
+    ];
+    for (const key of scheduleKeys) {
+      check('schedule i18n key is defined in zh/es/ca: ' + key,
+        ['zh', 'es', 'ca'].every((lang) => Boolean(i18nTables[lang][key])));
+    }
+
+    // CSS: 计数条与条目行有真实版式, 窄屏收成一栏 (不横向溢出)。
+    check('css defines the schedule summary grid and item states',
+      /\.sched-summary\s*\{[^}]*grid-template-columns/.test(CSS) &&
+      /\.sched-item\[data-status="done"\]/.test(CSS) &&
+      /\.sched-item\[data-overdue="true"\]/.test(CSS) &&
+      /@media \(max-width: 560px\)[\s\S]*\.sched-form-grid\s*\{\s*grid-template-columns:\s*minmax\(0,\s*1fr\)/.test(CSS));
+  }
+
   // ---- 课程显示名: 界面上一律显示名称, 不显示内容寻址的 course_id ----
   //
   // 用户报的缺陷: 学生页副标题渲染成 "课程 course-32dde014868219be · 0"。
@@ -4880,6 +5022,100 @@ async function audit() {
       badOut.indexOf('NOT_FOUND') >= 0 &&
       badOut.indexOf(t_zh(routed, 'km.courseNotFound')) >= 0, badOut.slice(0, 500));
   }
+  auditAssistant();
+}
+
+/**
+ * Loomind 助手 (浮动面板) 的结构守卫。
+ *
+ * 重点不是"面板存在", 而是"写操作不可能绕过确认卡片": 前端只发 chat/confirm
+ * 两个请求, 待确认卡片必须同时给出确认与取消, 模型文本一律 esc() 后再入 DOM。
+ */
+function auditAssistant() {
+  const src = WEB_SOURCES.find((s) => s.name === 'views/assistant.js').code;
+  const i18n = WEB_SOURCES.find((s) => s.name === 'i18n.js').code;
+
+  check('assistant launcher/panel skeleton lives in index.html',
+    INDEX_HTML.includes('id="assistant-launcher"') &&
+    INDEX_HTML.includes('id="assistant-panel"') &&
+    INDEX_HTML.includes('id="asst-messages"'));
+  check('assistant panel starts hidden with collapsed launcher',
+    /id="assistant-panel"[^>]*\bhidden\b/.test(INDEX_HTML) &&
+    INDEX_HTML.includes('aria-expanded="false"'));
+  check('assistant write mode defaults to explicit confirmation',
+    /mode: 'confirm'/.test(src) &&
+    INDEX_HTML.includes('<option value="confirm"'));
+  check('assistant only calls chat/confirm endpoints',
+    src.includes("api('/assistant/chat'") &&
+    src.includes("api('/assistant/confirm'") &&
+    !src.includes("api('/courses'") &&
+    !src.includes("api('/knowledge'"));
+  check('assistant escapes model text and pending summaries',
+    src.includes("esc(String(msg.text || ''))") &&
+    src.includes('esc(String(item.summary'));
+  check('pending card offers both confirm and cancel',
+    src.includes('data-asst="confirm"') && src.includes('data-asst="cancel"'));
+  const sendBody = ((src.split('async function assistantSend')[1] || '')
+    .split('async function assistantResolve')[0]);
+  check('assistantSend never resolves a pending write itself',
+    sendBody.indexOf('assistantResolve') < 0);
+  check('assistant top level does not touch the DOM',
+    !/^document\./m.test(src) && src.includes("window.addEventListener('DOMContentLoaded', assistantBoot)"));
+  check('assistant styles define panel, launcher, pending and hidden rule',
+    CSS.includes('.asst-panel[hidden]') && CSS.includes('.asst-launcher') &&
+    CSS.includes('.asst-pending'));
+
+  const keys = ['asst.title', 'asst.placeholder', 'asst.pending.title',
+    'asst.confirm', 'asst.quick.courses', 'asst.done.executed'];
+  check('assistant i18n keys are present in all three tables',
+    keys.every((key) => i18n.split("'" + key + "':").length - 1 === 3),
+    keys.filter((key) => i18n.split("'" + key + "':").length - 1 !== 3).join(','));
+  const stripComments = (text) => text
+    .replace(/\/\*[\s\S]*?\*\//g, ' ')
+    .replace(/\/\/[^\n]*/g, ' ');
+  const es = i18n.split('  es: {')[1] || '';
+  const ca = i18n.split('  ca: {')[1] || '';
+  check('assistant es/ca copies contain no Chinese characters',
+    !/[\u4e00-\u9fff]/.test(stripComments(es.split('  ca: {')[0])) &&
+    !/[\u4e00-\u9fff]/.test(stripComments(ca.split('};')[0])));
+
+  // 设置页里的助手分区：配置必须能在这里改完，且密钥永不回填。
+  const settings = WEB_SOURCES.find((s) => s.name === 'views/settings.js').code;
+  check('settings nav includes the assistant section',
+    settings.includes("'general', 'ai', 'assistant', 'system'") &&
+    settings.includes("t('settings.nav.assistant')"));
+  check('assistant settings form exposes save / test / clear',
+    settings.includes('id="assistant-save"') &&
+    settings.includes('id="assistant-test"') &&
+    settings.includes('id="assistant-clear-key"'));
+  check('assistant key input is a password field',
+    /id="assistant-api-key"[^>]*type="password"/.test(settings) ||
+    /type="password"[^>]*id="assistant-api-key"/.test(settings));
+  check('assistant settings never prefill the key',
+    !/id="assistant-api-key"[^>]*value=/.test(settings));
+  check('assistant settings writes through the config endpoint only',
+    settings.includes("api('/assistant/config'") &&
+    settings.includes("api('/assistant/test'"));
+  check('assistant settings form styles are defined',
+    CSS.includes('.settings-field') && CSS.includes('.settings-actions'));
+  check('assistant toggle follows the saved setting, not effective status',
+    settings.includes('asst.enabled_setting') &&
+    settings.includes('saved === null && Boolean(asst.enabled)'));
+  check('assistant status text is localised by reason code',
+    settings.includes('assistantReasonKey(asst.reason_code)') &&
+    !settings.includes("esc(String(asst.reason))"));
+  check('assistant toggle saves immediately',
+    settings.includes("toggle.addEventListener('change'") &&
+    settings.includes("body: { enabled: value }"));
+  check('assistant test saves the form before probing',
+    settings.includes("api('/assistant/config', { method: 'PATCH', body: assistantFormPatch() })\n        .then(() => api('/assistant/test'"));
+  check('assistant launcher icon is a filled, centred sparkle',
+    CSS.includes('fill: currentColor') && CSS.includes('padding: 0;') &&
+    INDEX_HTML.includes('class="asst-launcher-icon"'));
+  check('assistant reason i18n keys exist in all three tables',
+    ['settings.assistant.statePending', 'settings.assistant.reasonDisabled',
+     'settings.assistant.reasonEndpoint'].every(
+      (key) => i18n.split("'" + key + "':").length - 1 === 3));
 }
 
 async function main() {
