@@ -364,7 +364,8 @@ const I18N = {
     'schedule.emptyHint': '用上面的表单登记一条课堂或自学时间。',
     // P3 优化：今天的空状态用更具引导性的文案
     'schedule.emptyToday': '今天没有安排计划。',
-    'schedule.addTodayHint': '点击上方表单添加今天的学习时间块，或标记已完成的日程。',
+    'schedule.addTodayHint': '点击上方表单添加今天的学习时间块，或标记已完成的日程',
+    'schedule.goToAddForm': '立即添加',
     'schedule.fromAssistant': '助手登记',
     'schedule.confirmDelete': '确定删除这条日程？删除后无法恢复。',
     'schedule.created': '已添加日程', 'schedule.updated': '日程已更新',
@@ -1098,7 +1099,8 @@ const I18N = {
     'schedule.overdue': 'Vencido', 'schedule.noTime': 'Hora por concretar',
     // P3 优化：今天的空状态用更具引导性的文案
     'schedule.emptyToday': 'No hay planes hoy.',
-    'schedule.addTodayHint': 'Añade un bloque de estudio con el formulario de arriba o marca lo completado.',
+    'schedule.addTodayHint': 'Añade un bloque de estudio con el formulario de arriba o marca lo completado',
+    'schedule.goToAddForm': 'Añadir ahora',
 
     'schedule.minutes': '{n} min', 'schedule.itemCount': '{n} entrada(s)',
     'schedule.empty': 'No hay nada en este periodo.',
@@ -1808,7 +1810,8 @@ const I18N = {
     'schedule.reopen': 'Torna a pendent',
     // P3 优化：今天的空状态用更具引导性的文案
     'schedule.emptyToday': 'No hi ha plans avui.',
-    'schedule.addTodayHint': "Afegeix un bloc d'estudi amb el formulari de dalt o marca el fet.",
+    'schedule.addTodayHint': "Afegeix un bloc d'estudi amb el formulari de dalt o marca el fet",
+    'schedule.goToAddForm': 'Afegir ara',
 
     'schedule.today': 'Avui', 'schedule.tomorrow': 'Demà',
     'schedule.overdue': 'Vençut', 'schedule.noTime': 'Hora per concretar',

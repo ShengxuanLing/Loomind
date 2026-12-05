@@ -24,6 +24,7 @@
 | 冲突检测 | 不同来源矛盾时并列所有版本，**绝不自动挑一个** |
 | 人工审核 | 审核状态只能由人改变；系统永不自动确认，尤其是冲突项 |
 | 学习闭环 | 学生 → 练习 → 作答 → 评估 → 学习状态 → 学习计划 → 学习路径 |
+| 日程 | 自己登记课堂 / 自学时间块（按课程、日期、起止时间），可标记完成、恢复与删除；对话助手也能登记，但写入前必须经用户在确认卡片上点头。数据随课堂一起落 SQLite（`schedule_entries`，m006） |
 | 备份恢复 | 一致性快照（SQLite 在线备份 API）+ 归档校验 + 恢复演练 |
 | 溯源链 UI | 知识点详情页把「知识点 → 证据 → 源材料」整条链渲染出来，断链显式报警 |
 | AI 语义分析（可选，默认关闭） | 开启后处理材料自动分析：自动摘要/主题/知识点落库，高置信度自动加入、低置信度与冲突进待审核；失败不污染材料与证据，可重试；无证据支撑不生成；Key 只读进程环境（`LOOMIND_AI_ENABLED`，详见 `docs/configuration.md` §8） |
@@ -32,7 +33,7 @@
 
 ### Windows 安装包（普通用户，推荐）
 
-不需要 Python。下载 `Loomind-1.3.2-Setup.exe`（随 Release 发布），双击安装：
+不需要 Python。下载 `Loomind-1.3.3-Setup.exe`（随 Release 发布），双击安装：
 
 - 装到当前用户目录 `%LOCALAPPDATA%\Programs\Loomind`，**不弹 UAC、不需要管理员**；
 - 装完在开始菜单出现「Loomind」，双击启动：托盘图标常驻，界面以**独立窗口**打开
@@ -100,6 +101,24 @@ python -m src.application.cli --check     # 输出里应有 ai_enabled = True / 
 
 进阶：也可以在仓库根目录建 `.env` 写同样的键（优先级更高）；视觉模型、超时、
 JSON 模式等全部可调项见 [docs/configuration.md](docs/configuration.md) §8。
+
+## 可选：开启对话助手
+
+右下角的星形按钮打开 **Loomind 助手**：在面板里问课程 / 知识点问题，也可以让它
+新增课程、修改知识点等。它和上面的材料 AI 管线是两套独立开关。
+
+**在「设置 → 助手」里填好接口地址、模型 ID 与 API Key，点「保存」即可生效，
+不需要重启、不需要环境变量。** 页面还有「测试连接」和「清除密钥」。
+
+- `https://` 支持任意网关，`http://` 只接受 `localhost` / `127.0.0.1`（本机小模型）。
+- 密钥在 Windows 上用系统 DPAPI 加密后写入本机数据目录，只显示「已保存 / 未保存」，
+  永远不回填到浏览器。
+- **写入一律先出确认卡片**，点「确认执行」才落库；「只读问答」模式下写动作全部丢弃。
+- 模型输出按结构化 JSON 动作协议解析（不依赖原生 function calling），未知动作不会
+  被执行。
+
+环境变量仍然可用（设置页未保存时回落），完整说明、工具清单与安全边界见
+[docs/assistant-local-model.md](docs/assistant-local-model.md)。
 
 ## 怎么启动
 
@@ -188,6 +207,7 @@ loomind-data/
 | [docs/legacy-input-output.md](docs/legacy-input-output.md) | 旧 `input/` `output/` 布局 → `loomind-data/` 对照表（已归档） |
 | [docs/final_persistence_report.md](docs/final_persistence_report.md) | Task 48–55 报告：13 行重启矩阵 / 50 知识点 traceability / DB 足迹 / 未验证项 |
 | [docs/task-76-ai-understanding-report.md](docs/task-76-ai-understanding-report.md) | Task 76 报告：AI 语义理解管线（24 项交付清单 + 分级结论） |
+| [docs/assistant-local-model.md](docs/assistant-local-model.md) | 对话助手：接入本地 / 自建模型、JSON 动作协议、确认写入与工具白名单 |
 
 ## 已知限制（明确说明，不掩饰）
 
@@ -199,7 +219,7 @@ loomind-data/
    **有活库**；创建课程 → 关闭程序 → 重新打开，全部业务对象按内容寻址 ID 逐字段恢复。
    这条限制曾是 Task 34–47 阶段的"Beta Ready 唯一决定性缺口"，现已由
    `tests/test_restart_recovery.py`（90 条，全部真子进程）+
-   `tests/test_production_gate.py::TestPersistenceRestartMatrix`（13 行矩阵）钉住。
+   `tests/test_production_gate.py::TestPersistenceRestartMatrix`（14 行矩阵）钉住。
    原来的缺口断言（`TestDrillGap`、`test_reload_limitation_is_pinned_not_silent`）
    按 spec 55.14 **改写为真正的恢复 PASS 验收**（不是删除）。
 2. **没有浏览器端到端测试。** 本机是 Windows，而浏览器自动化工具只支持

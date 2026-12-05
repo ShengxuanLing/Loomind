@@ -25,7 +25,7 @@ import sys
 import time
 from contextlib import contextmanager
 from dataclasses import dataclass
-from typing import Any, Iterable, Iterator, Mapping, Optional, Sequence, cast
+from typing import Any, Callable, Iterable, Iterator, Mapping, Optional, Sequence, cast
 
 from src.application.classroom_view import ClassroomWorkspaceView
 from src.application.course_review_view import CourseReviewView
@@ -69,6 +69,7 @@ from src.application.processing_service import (
     ClassroomProcessingService,
 )
 from src.application.runtime import Clock, utc_now_iso
+from src.common.clock import local_today
 from src.application.settings import SettingsStore, UserSettings
 from src.application.student_today_view import StudentTodayView
 from src.evidence_ingestion import EvidenceIngestionService
@@ -79,11 +80,17 @@ from src.knowledge_organization import (
     KnowledgeRelationType,
 )
 from src.models import ClassSession, Course
+from src.schedule import (
+    KIND_STUDY,
+    ScheduleEntry,
+    ScheduleValidationError,
+    filter_entries,
+)
 
 __all__ = ["CourseContext", "Workspace", "APPLICATION_NAME", "APPLICATION_VERSION"]
 
 APPLICATION_NAME = "Loomind"
-APPLICATION_VERSION = "1.3.2"
+APPLICATION_VERSION = "1.3.3"
 
 #: update_settings 的哨兵: 区分"没传这个字段"与"传了 None"。
 #: ``local_ai_enabled`` 的 None 是有意义的 (显式跟随环境), 不能用 None 当默认。
@@ -233,6 +240,7 @@ class Workspace:
         *,
         source_root: Optional[str] = None,
         clock: Optional[Clock] = None,
+        today: Optional[Callable[[], str]] = None,
         max_file_size: int = 200 * 1024 * 1024,
         max_attempts: int = 3,
         store: Optional[EvidenceStore] = None,
@@ -255,6 +263,9 @@ class Workspace:
         self._settings_store = SettingsStore(self._layout.root)
         self._settings, self._settings_notes = self._settings_store.load()
         self._clock: Clock = clock or utc_now_iso
+        # 本地日历日的提供者 (日程页的“今天”)。可注入 —— 测试需要把“今天”钉死。
+        # 与 _clock 分开: 一个是带时区的时间戳, 另一个是用户看到的日期。
+        self._today: Callable[[], str] = today or local_today
         self._max_file_size = max_file_size
         self._max_attempts = max_attempts
 
@@ -316,6 +327,20 @@ class Workspace:
         self._ai_mode = "disabled"
         self._ai_provider: Optional[Any] = None
         self._ai_reports: dict[tuple[str, str], dict[str, Any]] = {}
+        # 对话式助手 (默认未装配): 与材料 AI 管线共用供应链形状但完全独立。
+        # 设置页的配置落在 <data_dir>/assistant.json (密钥经 secret_store 保护);
+        # bootstrap / 设置页保存后都走 reconfigure_assistant_from_store()。
+        from src.application.assistant.store import AssistantSettingsStore
+
+        self._assistant: Optional[Any] = None
+        self._assistant_store = AssistantSettingsStore(self._layout.root)
+        self._assistant_settings, self._assistant_settings_notes = self._assistant_store.load()
+        self._assistant_config: Optional[Any] = None
+        self._assistant_reason = "assistant is not configured"
+        self._assistant_reason_code = "disabled"
+        self._assistant_source = "defaults"
+        # 设置页保存过的配置在启动时立即生效（构造 provider 不发请求）。
+        self.reconfigure_assistant_from_store()
         # Scheduling is an orthogonal projection: StudyPlanner still decides
         # Course synthesis is a derived, read-only cache.  It is never part
         # of the student/learning state and is rebuilt only from this course's
@@ -346,6 +371,8 @@ class Workspace:
             )
         self._quality_source = asr_provider
         self._contexts: dict[str, CourseContext] = {}
+        # 日程 (m006): 内存里只做当前工作集, 数据库是真相源。
+        self._schedule: dict[str, ScheduleEntry] = {}
         # Task 56: 真实课堂工作台的只读投影 (懒构造 —— 它只是转发, 无状态)。
         self._classroom: Optional[ClassroomWorkspaceView] = None
         # Task 63: 学生每日首页投影 (同上, 只读 + 无状态)。
@@ -447,6 +474,11 @@ class Workspace:
             return
         courses = self._persistence.load_courses()
         sessions = self._persistence.load_sessions()
+        # 日程独立加载: 它不依赖课程上下文, 也允许当前没有任何课程。
+        self._schedule = {
+            entry.entry_id: entry
+            for entry in self._persistence.load_schedule_entries()
+        }
         if not courses and not sessions:
             return
         self.course_service.load_state(courses=courses, sessions=sessions)
@@ -573,6 +605,165 @@ class Workspace:
 
     def list_sessions(self, course_id: Optional[str] = None) -> list[dict[str, Any]]:
         return self.course_service.list_sessions(course_id)
+
+    # ------------------------------------------------------------------
+    # 日程 (Schedule, m006)
+    # ------------------------------------------------------------------
+    #
+    # 日程是**用户计划**, 与课堂 (从材料里长出来的事实) 分开。写入路径只有
+    # 三条: 建立 / 修改 / 删除。状态变更走同一条修改路径 —— 不存在“标记完成”
+    # 的旁路, 否则状态与 fields 会各写一半。
+
+    def schedule_today(self) -> str:
+        """本机日历日 (``YYYY-MM-DD``)。是运行期上下文, 不参与任何 identity。"""
+        return str(self._today())
+
+    def list_schedule(
+        self,
+        *,
+        course_id: Optional[str] = None,
+        date_from: Optional[str] = None,
+        date_to: Optional[str] = None,
+        status: Optional[str] = None,
+        kind: Optional[str] = None,
+    ) -> list[dict[str, Any]]:
+        """按课程 / 日期区间 / 状态 / 类型筛选日程 (确定性排序)。
+
+        区间是**闭区间**。不传 ``date_from`` 时不向前截断 —— “看到什么”
+        由调用方决定, 本方法不自作主张地隐藏过去的条目。
+        """
+        if course_id:
+            self.course_service.get_course(course_id)  # 不存在 -> NOT_FOUND
+        try:
+            entries = filter_entries(
+                self._schedule.values(),
+                course_id=course_id,
+                date_from=date_from,
+                date_to=date_to,
+                status=status,
+                kind=kind,
+            )
+        except ScheduleValidationError as exc:
+            raise InvalidInputError(str(exc)) from exc
+        return [entry.to_dict() for entry in entries]
+
+    def get_schedule_entry(self, entry_id: str) -> dict[str, Any]:
+        return self._require_schedule_entry(entry_id).to_dict()
+
+    def create_schedule_entry(
+        self,
+        course_id: str,
+        title: str,
+        date: str,
+        *,
+        start: str = "",
+        end: str = "",
+        kind: str = KIND_STUDY,
+        notes: str = "",
+        source: str = "manual",
+    ) -> dict[str, Any]:
+        """新建一条日程 (按内容寻址 ID **幂等**: 重复登记返回同一条)。"""
+        started = time.monotonic()
+        entry_id: Optional[str] = None
+        ok = False
+        try:
+            with self._atomic():
+                self.course_service.get_course(course_id)  # 不存在 -> NOT_FOUND
+                now = str(self._clock())
+                try:
+                    entry = ScheduleEntry(
+                        course_id=course_id,
+                        title=title,
+                        date=date,
+                        start=start,
+                        end=end,
+                        kind=kind,
+                        notes=notes,
+                        source=source,
+                        created_at=now,
+                        updated_at=now,
+                    )
+                except ScheduleValidationError as exc:
+                    raise InvalidInputError(str(exc)) from exc
+                existing = self._schedule.get(entry.entry_id)
+                if existing is not None:
+                    # 幂等: 同一条日程被登记两次不会变成两行。
+                    entry_id = existing.entry_id
+                    ok = True
+                    return existing.to_dict()
+                self._schedule[entry.entry_id] = entry
+                if self._persistence is not None:
+                    self._persistence.save_schedule_entry(entry)
+                entry_id = entry.entry_id
+            ok = True
+            return self._schedule[entry.entry_id].to_dict()
+        finally:
+            self._record_op(
+                "create_schedule_entry",
+                course=course_id,
+                success=ok,
+                duration_ms=(time.monotonic() - started) * 1000,
+                entry=entry_id,
+            )
+
+    def update_schedule_entry(self, entry_id: str, **fields: Any) -> dict[str, Any]:
+        """修改一条日程 (标题 / 日期 / 起止 / 类型 / 状态 / 备注 / 课程)。
+
+        ``entry_id`` 不变 —— 它是这条计划的身份, 编辑不产生新计划。
+        """
+        allowed = {
+            "course_id",
+            "title",
+            "date",
+            "start",
+            "end",
+            "kind",
+            "status",
+            "notes",
+        }
+        unknown = sorted(set(fields) - allowed)
+        if unknown:
+            raise InvalidInputError(
+                f"unknown schedule field(s): {', '.join(unknown)}"
+            )
+        if not fields:
+            raise InvalidInputError("update_schedule_entry needs at least one field")
+        with self._atomic():
+            entry = self._require_schedule_entry(entry_id)
+            if "course_id" in fields:
+                self.course_service.get_course(str(fields["course_id"]))
+            payload = entry.to_dict()
+            payload.update(fields)
+            payload["updated_at"] = str(self._clock())
+            try:
+                updated = ScheduleEntry.from_dict(payload)
+            except ScheduleValidationError as exc:
+                raise InvalidInputError(str(exc)) from exc
+            self._schedule[entry.entry_id] = updated
+            if self._persistence is not None:
+                self._persistence.save_schedule_entry(updated)
+        return updated.to_dict()
+
+    def set_schedule_status(self, entry_id: str, status: str) -> dict[str, Any]:
+        """标记完成 / 取消 / 恢复为待完成 (与修改走同一条路径)。"""
+        return self.update_schedule_entry(entry_id, status=status)
+
+    def delete_schedule_entry(self, entry_id: str) -> dict[str, Any]:
+        with self._atomic():
+            entry = self._require_schedule_entry(entry_id)
+            self._schedule.pop(entry.entry_id, None)
+            if self._persistence is not None:
+                self._persistence.delete_schedule_entry(entry.entry_id)
+        return {"entry_id": entry.entry_id, "deleted": True}
+
+    def _require_schedule_entry(self, entry_id: str) -> ScheduleEntry:
+        key = str(entry_id or "").strip()
+        if not key:
+            raise InvalidInputError("entry_id must be a non-empty string")
+        entry = self._schedule.get(key)
+        if entry is None:
+            raise NotFoundError(f"schedule entry {key!r} not found")
+        return entry
 
     # ------------------------------------------------------------------
     # Context
@@ -2448,6 +2639,223 @@ class Workspace:
         return self._ai_enabled
 
     # ------------------------------------------------------------------
+    # 对话式助手 (LOOMIND_ASSISTANT_*; 写操作一律先确认)
+    # ------------------------------------------------------------------
+    #
+    # 本层只做薄转发: 配置 -> provider -> AssistantService。助手能碰的数据
+    # 由 src.application.assistant.tools 的白名单决定, 不在这里展开任何业务
+    # 规则。未装配时所有入口统一抛 INVALID_INPUT (400), 不是 500。
+
+    def configure_assistant(
+        self,
+        *,
+        enabled: bool = True,
+        provider: Optional[Any] = None,
+        config: Optional[Any] = None,
+    ) -> dict[str, Any]:
+        """直接装配 provider（测试 / 启动期显式注入用）。
+
+        ``enabled=False`` 直接卸载；``provider=None`` 且已有装配时保留当前
+        provider；首次装配且没有 provider 时**只**用零出站的 FakeChatProvider
+        （绝不静默联网）。设置页保存走 ``update_assistant_settings``。
+        """
+        from src.application.assistant.provider import FakeChatProvider
+        from src.application.assistant.service import AssistantService
+
+        if not enabled:
+            self._assistant = None
+            self._assistant_reason_code = "disabled"
+            return {"enabled": False}
+        self._assistant_reason = ""
+        self._assistant_reason_code = ""
+        if provider is not None or self._assistant is None:
+            if config is None:
+                from src.application.assistant.config import load_assistant_config
+
+                config = load_assistant_config(
+                    persisted=self._assistant_settings,
+                    persisted_key_present=bool(
+                        self._assistant_settings.api_key_sealed
+                    ),
+                )
+            self._assistant_config = config
+            self._assistant = AssistantService(
+                self, provider=provider or FakeChatProvider(), config=config
+            )
+        return self._assistant.status()
+
+    def reconfigure_assistant_from_store(self) -> dict[str, Any]:
+        """从 ``assistant.json`` + 环境回落重建助手（启动与设置保存共用）。"""
+        from src.application.assistant.config import (
+            get_assistant_api_key,
+            load_assistant_config,
+        )
+        from src.application.assistant.provider import ChatCompletionProvider
+
+        settings = self._assistant_settings
+        persisted_key = self._assistant_store.unseal_key(settings)
+        env_key = get_assistant_api_key()
+        config = load_assistant_config(
+            persisted=settings,
+            persisted_key_present=bool(persisted_key),
+        )
+        self._assistant_config = config
+        self._assistant_source = str(config.sources.get("origin", "defaults"))
+        self._assistant = None
+        if not config.enabled:
+            self._assistant_reason = (
+                "assistant is disabled; enable it in Settings > Assistant"
+            )
+            self._assistant_reason_code = "disabled"
+            return self.assistant_status()
+        if not config.model:
+            self._assistant_reason = "assistant model is not configured"
+            self._assistant_reason_code = "missing_model"
+            return self.assistant_status()
+        if not config.has_credentials:
+            self._assistant_reason = (
+                "assistant base URL / API key is incomplete; fill it in Settings > Assistant"
+            )
+            self._assistant_reason_code = "incomplete_endpoint"
+            return self.assistant_status()
+        key = persisted_key or env_key or ""
+        try:
+            provider = ChatCompletionProvider(
+                base_url=config.base_url or "",
+                model=config.model,
+                api_key=key,
+                timeout_seconds=config.timeout_seconds,
+                max_retries=config.max_retries,
+                json_mode=config.json_mode,
+            )
+        except Exception as exc:  # noqa: BLE001 - 配置不完整 -> 可读原因
+            self._assistant_reason = str(exc)[:300]
+            self._assistant_reason_code = "provider_error"
+            return self.assistant_status()
+        self._assistant_reason = ""
+        self._assistant_reason_code = ""
+        from src.application.assistant.service import AssistantService
+
+        self._assistant = AssistantService(self, provider=provider, config=config)
+        return self.assistant_status()
+
+    def assistant_settings_view(self) -> dict[str, Any]:
+        """设置页可见的助手配置（**绝不含密钥明文**）。"""
+        settings = self._assistant_settings
+        config = self._assistant_config
+        status = self.assistant_status()
+        return {
+            **status,
+            "enabled_setting": settings.enabled,
+            "base_url": str((config.base_url if config else settings.base_url) or ""),
+            "model": str((config.model if config else settings.model) or ""),
+            "timeout_seconds": int(
+                (config.timeout_seconds if config else settings.timeout_seconds) or 60
+            ),
+            "json_mode": bool(config.json_mode if config else True),
+            "api_key_present": bool(
+                settings.api_key_sealed
+                or (config.api_key_present if config else False)
+            ),
+            "key_protection": settings.api_key_scheme or self._assistant_store.protection_scheme,
+            "source": self._assistant_source,
+            "notes": list(self._assistant_settings_notes),
+        }
+
+    def update_assistant_settings(self, **patch: Any) -> dict[str, Any]:
+        """设置页保存：落盘 -> 重建 provider -> 返回快照（无需重启）。
+
+        允许的字段：``enabled`` / ``base_url`` / ``model`` /
+        ``timeout_seconds`` / ``json_mode`` / ``api_key`` / ``clear_api_key``。
+        非法值抛 ValueError（端点层 -> 400），**不写盘**。
+        """
+        updated, notes = self._assistant_store.update(**patch)
+        self._assistant_settings = updated
+        self._assistant_settings_notes = notes
+        self.reconfigure_assistant_from_store()
+        return self.settings_snapshot()
+
+    def test_assistant_connection(self) -> dict[str, Any]:
+        """显式“测试连接”：一次极小请求；失败以 ``ok=False`` 返回而非 5xx。"""
+        import time
+
+        if self._assistant is None:
+            return {
+                "ok": False,
+                "error": self._assistant_reason or "assistant is not configured",
+                "reason_code": self._assistant_reason_code,
+            }
+        from src.application.assistant.provider import ChatMessage
+
+        started = time.monotonic()
+        try:
+            reply = self._assistant._provider.chat(
+                [
+                    ChatMessage("system", '只输出 JSON：{"reply":"ok"}'),
+                    ChatMessage("user", "ping"),
+                ],
+                timeout_seconds=self._assistant_config.timeout_seconds
+                if self._assistant_config
+                else 30,
+            )
+            return {
+                "ok": True,
+                "latency_ms": round((time.monotonic() - started) * 1000, 1),
+                "sample": str(reply or "")[:200],
+            }
+        except Exception as exc:  # noqa: BLE001 - 用户可读，不泄 traceback/key
+            return {
+                "ok": False,
+                "latency_ms": round((time.monotonic() - started) * 1000, 1),
+                "error": str(exc)[:500],
+            }
+
+    def assistant_status(self) -> dict[str, Any]:
+        if self._assistant is None:
+            return {
+                "enabled": False,
+                "provider": "none",
+                "model": "",
+                "tools": 0,
+                "write_tools": 0,
+                "pending": 0,
+                "write_policy": "confirm-required",
+                "reason": self._assistant_reason,
+                "reason_code": self._assistant_reason_code,
+            }
+        return {
+            **self._assistant.status(),
+            "reason": self._assistant_reason,
+            "reason_code": self._assistant_reason_code,
+        }
+
+    def assistant_tools(self) -> list[dict[str, Any]]:
+        from src.application.assistant.tools import tool_catalog
+
+        return tool_catalog()
+
+    def assistant_chat(
+        self,
+        message: str,
+        *,
+        history: Optional[Sequence[Any]] = None,
+        course_id: Optional[str] = None,
+        mode: str = "confirm",
+    ) -> dict[str, Any]:
+        if self._assistant is None:
+            raise InvalidInputError(
+                "Loomind assistant is disabled; configure it in Settings > Assistant"
+            )
+        return self._assistant.chat(
+            message, history=history, course_id=course_id, mode=mode
+        )
+
+    def assistant_confirm(self, token: str, approve: bool = True) -> dict[str, Any]:
+        if self._assistant is None:
+            raise InvalidInputError("Loomind assistant is disabled")
+        return self._assistant.confirm(token, bool(approve))
+
+    # ------------------------------------------------------------------
     # 用户设置 (设置页开关; 真相源 <data_dir>/settings.json)
     # ------------------------------------------------------------------
 
@@ -2497,6 +2905,7 @@ class Workspace:
         ai_config = load_ai_config()
         return {
             "settings": self._settings.to_dict(),
+            "assistant": self.assistant_settings_view(),
             "ai": {
                 "enabled": self._ai_enabled,
                 "mode": self._ai_mode,

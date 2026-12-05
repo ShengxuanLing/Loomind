@@ -1277,6 +1277,7 @@ async function loadSidebar() {
  *
  *   导航项              归属它的路由
  *   #/today             #/today, #/learn, #/learn/<kp>, #/courses/<c>/learn/<kp>
+ *   #/schedule          #/schedule
  *   #/review            #/review, #/courses/<c>/review
  *   #/                  #/
 
@@ -1464,6 +1465,12 @@ document.addEventListener('click', (event) => {
   // 它不是路由 —— 月份是课程页内部的浏览位置, 不该进 hash (深链进课程页永远
   // 落在当前/最近的月份, 见 views/courses.js 的 sessionMonthPlan)。
   else if (action === 'session-month') actionSessionMonth(courseId, target.getAttribute('data-month'));
+  // 日程 (Schedule): 编辑 / 标记完成 / 删除。编辑不写库, 只是把值填回表单;
+  // 只有表单提交 (POST/PATCH) 和这两个写入动作才发请求。
+  else if (action === 'schedule-edit') actionScheduleEdit(target.getAttribute('data-entry'));
+  else if (action === 'schedule-cancel') actionScheduleCancel();
+  else if (action === 'schedule-toggle') actionScheduleToggle(target.getAttribute('data-entry'), target.getAttribute('data-status'));
+  else if (action === 'schedule-delete') actionScheduleDelete(target.getAttribute('data-entry'));
   else if (action === 'review-confirm') actionReview(courseId, knowledgeId, 'confirm', target);
   else if (action === 'review-reject') actionReview(courseId, knowledgeId, 'reject', target);
   else if (action === 'review-keep') actionReview(courseId, knowledgeId, 'keep', target);
@@ -1514,6 +1521,9 @@ async function route() {
     applyLoadNotes(await Promise.all([loadChrome(), loadSidebar()]));
     if (parts.length === 0) await pageDashboard();
     else if (parts[0] === 'today') await pageToday();
+    // 日程 (Schedule): 用户自己 (或经确认的助手) 登记的课堂 / 自学时间块。
+    // 与今日页的区别见 views/schedule.js 头注: 今日是事实, 日程是计划。
+    else if (parts[0] === 'schedule') await pageSchedule();
     // Task 66: 今天的学习流程。`#/learn` 是入口, `#/learn/<kp>` 是知识点学习页。
     else if (parts[0] === 'learn' && parts.length === 1) await pageLearn();
     else if (parts[0] === 'learn' && parts.length === 2) {

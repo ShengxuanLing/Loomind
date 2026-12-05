@@ -43,6 +43,7 @@ from src.persistence.repositories.material import (
 )
 from src.persistence.repositories.organization import OrganizationRepository
 from src.persistence.repositories.review import ReviewRepository
+from src.persistence.repositories.schedule import ScheduleEntryRepository
 from src.persistence.repositories.session import SessionRepository
 from src.persistence.repositories.student import (
     LearningEventRepository,
@@ -71,6 +72,7 @@ __all__ = [
     "EvaluationRepository",
     "StudyPlanRepository",
     "LearningPathRepository",
+    "ScheduleEntryRepository",
 ]
 
 
@@ -104,6 +106,8 @@ class Repositories:
         # 计划 / 路径
         self.study_plans = StudyPlanRepository(database)
         self.learning_paths = LearningPathRepository(database)
+        # 日程 (m006)
+        self.schedule = ScheduleEntryRepository(database)
 
     # ------------------------------------------------------------------
 
@@ -152,6 +156,7 @@ class Repositories:
             "evaluation_results": self.evaluations.count(),
             "study_plans": self.study_plans.count(),
             "learning_paths": self.learning_paths.count(),
+            "schedule_entries": self.schedule.count(),
         }
 
     def total_rows(self) -> int:

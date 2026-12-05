@@ -848,3 +848,116 @@ class TestUiShell:
         assert len(launched) == 1
         assert any(part.startswith("--window-size=") for part in launched[0])
         assert not any(part.startswith("--window-position=") for part in launched[0])
+
+
+# ----------------------------------------------------------------------
+# 双击 start.bat / stop.bat 的真实故障 (2026-12-03)
+#
+# 现场: scrcpy 的 `adb forward tcp:8765 tcp:8765` 占了默认端口, start.bat
+# 报 "Port 8765 is already in use." 后立刻退出 (双击只能看到一闪); stop.bat
+# 找不到 PID 文件, 同样一闪。修复: 启动器在相邻端口里自动挑一个空闲端口,
+# 写进 .run/launcher.port; bat 在失败时 pause 保留窗口。
+# ----------------------------------------------------------------------
+
+
+def test_main_start_falls_back_to_a_free_neighbour_port(tmp_path, monkeypatch) -> None:
+    from src.application import launcher as launcher_mod
+
+    occupied = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+    occupied.bind(("127.0.0.1", 0))
+    occupied.listen(1)
+    port = occupied.getsockname()[1]
+    captured: dict = {}
+
+    class FakeLauncher:
+        def __init__(self, config, *, browser_opener=None, logger=None):
+            captured["config"] = config
+
+        def start(self, *, block=False):
+            captured["block"] = block
+            return self
+
+    try:
+        monkeypatch.setattr(launcher_mod, "Launcher", FakeLauncher)
+        monkeypatch.setattr(launcher_mod, "is_our_service", lambda *a, **k: False)
+        monkeypatch.setattr(
+            launcher_mod, "_open_browser", lambda url, state_dir=None: None
+        )
+        code = launcher_main(
+            ["start", "--data-dir", str(tmp_path / "d"), "--port", str(port)]
+        )
+        assert code == 0
+        assert captured["config"].port == port + 1
+        assert captured["config"].sources.get("port") == "auto-fallback"
+        assert captured["block"] is True
+    finally:
+        occupied.close()
+
+
+def test_main_start_with_existing_instance_opens_window_and_exits(
+    tmp_path, monkeypatch
+) -> None:
+    from src.application import launcher as launcher_mod
+
+    opened: list[str] = []
+    constructed: list[object] = []
+
+    class NeverStart:
+        def __init__(self, config, *, browser_opener=None, logger=None):
+            constructed.append(config)
+
+    monkeypatch.setattr(launcher_mod, "is_our_service", lambda *a, **k: True)
+    monkeypatch.setattr(
+        launcher_mod,
+        "_open_browser",
+        lambda url, state_dir=None: opened.append(url),
+    )
+    monkeypatch.setattr(launcher_mod, "Launcher", NeverStart)
+
+    code = launcher_main(
+        ["start", "--data-dir", str(tmp_path / "d"), "--port", "8765"]
+    )
+    assert code == 0
+    assert opened == ["http://127.0.0.1:8765/"]
+    assert constructed == []
+
+
+@pytest.mark.parametrize("script", ["start.bat", "stop.bat", "health.bat"])
+def test_batch_scripts_keep_the_window_open_on_failure(script) -> None:
+    text = (pathlib.Path(__file__).resolve().parents[1] / "scripts" / script).read_text(
+        encoding="utf-8"
+    )
+    assert 'set "RC=%errorlevel%"' in text
+    assert 'if not "%RC%"=="0"' in text
+    assert "pause" in text
+    assert "exit /b %RC%" in text
+
+
+def test_is_our_service_recognises_degraded_503_health() -> None:
+    """降级健康的 503 仍带 application=Loomind，必须能确认身份。"""
+    import json
+    import threading
+    from http.server import BaseHTTPRequestHandler, HTTPServer
+
+    class Handler(BaseHTTPRequestHandler):
+        def do_GET(self):  # noqa: N802
+            body = json.dumps(
+                {"success": True, "data": {"application": "Loomind", "status": "degraded"}}
+            ).encode("utf-8")
+            self.send_response(503)
+            self.send_header("Content-Type", "application/json")
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+
+        def log_message(self, *args):  # noqa: ANN002
+            pass
+
+    server = HTTPServer(("127.0.0.1", 0), Handler)
+    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+    try:
+        assert is_our_service("127.0.0.1", server.server_port) is True
+    finally:
+        server.shutdown()
+        server.server_close()

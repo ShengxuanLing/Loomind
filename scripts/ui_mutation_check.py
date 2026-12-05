@@ -128,6 +128,47 @@ MUTATIONS: list[tuple[str, str, str, str, str]] = [
      "contrast 浅色: 占位文字 / 卡片"),
     ("ok chip 文字调淡", "css", r"  --ok: #167a4a;", "  --ok: #2f9c66;",
      "contrast 浅色: ok chip"),
+    # 助手面板 (2026-10-17): 四条守卫分别钉住"隐藏规则""写操作不绕过确认"
+    # "取消按钮存在""只走 chat/confirm"。变异证明它们不是永远为真的摆设。
+    ("删掉助手面板 hidden 规则", "css",
+     r"\.asst-panel\[hidden\] \{ display: none; \}\n", "",
+     "assistant styles define panel, launcher, pending and hidden rule"),
+    ("待确认卡片丢掉取消按钮", "view",
+     r'data-asst="cancel"', 'data-asst="dismiss"',
+     "pending card offers both confirm and cancel"),
+    ("发送消息时自动确认写入", "view",
+     r"(  ASSISTANT\.busy = true;\n  const input = assistantInput\(\);)",
+     r"\1\n  assistantResolve('x', true);",
+     "assistantSend never resolves a pending write itself"),
+    ("助手直接调用课程写接口", "view",
+     r"(const data = await api\('/assistant/chat', \{)",
+     r"api('/courses', { method: 'POST', body: {} });\n    \1",
+     "assistant only calls chat/confirm endpoints"),
+    # 设置页助手分区 (2026-10-17 第二轮): 配置必须真在设置页、密钥不回填。
+    ("设置页删掉助手分区", "settings",
+     r"'general', 'ai', 'assistant', 'system'", "'general', 'ai', 'system'",
+     "settings nav includes the assistant section"),
+    ("密钥输入框回填 value", "settings",
+     r'(id="assistant-api-key"[^>]*)autocomplete="new-password"',
+     r'\1autocomplete="new-password" value="leaked"',
+     "assistant settings never prefill the key"),
+    ("助手测试连接改走通用接口", "settings",
+     r"api\('/assistant/test'", "api('/settings/update-check'",
+     "assistant settings writes through the config endpoint only"),
+    # 开关/状态一致性 (2026-12-03 用户截图实证): 开关画生效状态 -> 手动拨开
+    # 而服务端仍关闭时出现“开关亮着、红字说未启用”。
+    ("开关改回画生效状态", "settings",
+     r"saved === true \|\| \(saved === null && Boolean\(asst\.enabled\)\)",
+     "Boolean(asst.enabled)",
+     "assistant toggle follows the saved setting"),
+    ("状态红字退回英文原文", "settings",
+     r"(const reasonKey = assistantReasonKey\(asst\.reason_code\);)",
+     r"\1\n  const rawReason = esc(String(asst.reason));",
+     "assistant status text is localised by reason code"),
+    ("星光图标改回空心描边", "css",
+     r"\.asst-launcher-icon \{\n  width: 24px;\n  height: 24px;\n  display: block;\n  fill: currentColor;",
+     ".asst-launcher-icon {\n  width: 24px;\n  height: 24px;\n  display: block;\n  fill: none;",
+     "assistant launcher icon is a filled, centred sparkle"),
 ]
 
 
@@ -147,7 +188,13 @@ def failures_of(out: str) -> list[str]:
 
 
 def main() -> int:
-    targets = {"css": CSS, "app": APP, "html": INDEX}
+    targets = {
+        "css": CSS,
+        "app": APP,
+        "html": INDEX,
+        "view": ROOT / "src" / "web" / "views" / "assistant.js",
+        "settings": ROOT / "src" / "web" / "views" / "settings.js",
+    }
     originals = {key: path.read_text(encoding="utf-8") for key, path in targets.items()}
 
     out, code = run_audit()

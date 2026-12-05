@@ -289,6 +289,28 @@ def _build_ai_provider(notes: list[str]) -> tuple[Any, str, Any]:
     return FakeAIProvider(), "fake", config
 
 
+def _build_assistant(workspace: Any, notes: list[str]) -> Any:
+    """按设置页保存的 ``assistant.json`` + 环境回落装配对话式助手。
+
+    优先级: 设置页 > ``LOOMIND_ASSISTANT_*`` > ``LOOMIND_AI_*`` /
+    ``LOOMIND_LLM_*``。未配置凭证时**不**静默启用 fake —— 助手会直接告诉
+    用户"未配置", 避免把 fixture 回复误当成真实问答。
+    """
+    status = workspace.reconfigure_assistant_from_store()
+    if status.get("enabled"):
+        notes.append(
+            "assistant enabled with model=%s (writes require an explicit "
+            "confirmation card)" % status.get("model")
+        )
+        return workspace._assistant
+    view = workspace.assistant_settings_view()
+    if view.get("source") not in ("defaults", "environment"):
+        notes.append(
+            "assistant settings are present but inactive: %s" % view.get("reason")
+        )
+    return None
+
+
 def _migrate_legacy_brand_data_dir(config: AppConfig) -> Optional[str]:
     """品牌改名 (Loomind -> Loomind) 的一次性数据迁移。
 
@@ -425,6 +447,9 @@ def build_runtime(
                 "settings.json overrides LOOMIND_AI_ENABLED: AI %s"
                 % ("enabled" if persisted_ai else "disabled")
             )
+
+    # 对话式助手: 独立开关, 写操作由 UI 确认卡片 + 单次令牌把关。
+    _build_assistant(workspace, notes)
 
     from src.api.server import create_server
 

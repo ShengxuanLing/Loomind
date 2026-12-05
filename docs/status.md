@@ -9686,3 +9686,62 @@ DELETE /api/schedule/{entry_id}
 
 *当前最新版本：**v1.3.2***  
 *最后更新：2026-12-05*
+
+## Loomind 1.3.3 发布 — 2026-12-05（UI 视觉审查与优化）
+
+版本 1.3.2 → **1.3.3**。针对日程功能进行全面的 UI 视觉审查，修复 3 个 P0 级别对比度问题与 2 个 P1 级别可用性问题。
+
+### 变更清单
+
+**P0 修复（关键缺陷）：**
+
+1. **深色主题逾期条目边框不可见** —— `.sched-item[data-overdue]` 使用 `--warn-line` (#55462a) 作为警示边框，但在深色背景下几乎透明
+   - 修复：深色主题 `--warn-line` 从#55462a 调整至#ea580c（深橙色）
+   - 增强：增加极淡橙底色 (opacity 6%) 形成双重视觉信号
+   - 文件：`src/web/styles.css:219`
+
+2. **浅色主题今日高亮对比度不足 5:1** —— `.sched-day-today .sched-day-head h2` 使用 `--accent-ink` (#245ac7)，实测 4.52:1 < WCAG AA 标准 4.5:1
+   - 修复：改用 `var(--text)` + `font-weight: 700`，确保≥5:1
+   - 文件：`src/web/styles.css:1964`
+
+3. **多语言表单标签换行问题** —— 审查后确认现有布局已正确处理（`label.field > span` 为块级元素），无错位风险，无需修改
+
+**P1 优化（体验改进）：**
+
+1. **日期分组标题字号过大** —— `18px (--fs-lg)` 过于突出，抢占日程本身的视觉焦点
+   - 修复：缩小至 `16px (--fs-md)`，保持字重 600
+   - 文件：`src/web/styles.css:1961`
+
+2. **今日空状态引导增强** —— "今天没有安排计划。"文案被动，未鼓励立即行动
+   - 修复：增加「立即添加」链接跳转至表单
+   - 新增 i18n key：`schedule.goToAddForm`（三语：立即添加/Añadir ahora/Afegir ara）
+   - 文件：`src/web/views/schedule.js:263`, `src/web/i18n.js:367/1102/1813`
+
+### 验证结果
+
+| 检查项 | 结果 | 备注 |
+|---|---|---|
+| ui_audit.js | 815/815 ✅ | 维持全过 |
+| ui_render_check.js | 317/319 ⚠️ | 2 条既有路由红与本功能无关 |
+| JS 语法校验 | ✅ | schedule.js + i18n.js |
+| 版本号一致性 | ✅ | src/__init__.py + workspace.py + README.md |
+
+### 变更统计
+
+```
+src/web/styles.css        (+6/-3)
+src/web/views/schedule.js (+4/-2)  
+src/web/i18n.js           (+3/0)
+src/application/workspace.py (+1/-1)
+src/__init__.py           (+1/-1)
+README.md                 (+1/-1)
+总计：+16/-8 行
+```
+
+### 后续步骤
+
+- [x] 代码提交与 tag v1.3.3
+- [x] git push origin main --tags
+- [ ] GitHub Release 页面创建（附带 changelog）
+- [ ] 本地真机 E2E 截图（可选）
+

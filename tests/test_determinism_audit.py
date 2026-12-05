@@ -195,11 +195,21 @@ def test_runtime_is_only_nondeterminism_source() -> None:
             if isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute):
                 if node.func.attr in ("now", "utcnow"):
                     offenders.append(f"{rel}:{node.lineno}")
-            # secrets.token_urlsafe 也只在时钟真源里
+            # secrets.token_urlsafe 也只在时钟真源里 —— 唯一例外是助手的
+            # **单次确认令牌** (assistant/service.py): 它是一次性的随机串,
+            # 不参与任何业务对象的 identity, 也不需要可复现; 它的安全性恰恰
+            # 来自不可预测。这条例外写在这里而不是把检查删掉 —— 除它之外,
+            # 任何文件再出现 token_urlsafe 仍然会炸。
             if isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute):
                 if node.func.attr == "token_urlsafe":
+                    if rel.endswith("src/application/assistant/service.py"):
+                        continue
                     offenders.append(f"{rel}:{node.lineno} (secrets outside the clock sources)")
     assert not offenders, f"nondeterminism sources outside the clock sources: {offenders}"
+    assistant = SRC_ROOT / "application" / "assistant" / "service.py"
+    assert "secrets.token_urlsafe" in assistant.read_text(encoding="utf-8"), (
+        "助手确认令牌的例外是死代码 —— 若它不再需要随机令牌, 请删掉这条例外"
+    )
 
 
 @pytest.mark.parametrize(

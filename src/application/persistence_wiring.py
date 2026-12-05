@@ -76,6 +76,7 @@ from src.knowledge_organization import CourseKnowledgeStructure
 from src.knowledge_review import ReviewRecord
 from src.knowledge_structure import KnowledgeStructure
 from src.models import ClassSession, Course, Evidence
+from src.schedule import ScheduleEntry
 from src.student_learning import Student, StudentLearningLog
 from src.study_plan import LearningPath, StudyPlan
 
@@ -123,6 +124,7 @@ FAULT_POINTS: tuple[str, ...] = (
     "evaluation",
     "study_plan",
     "learning_path",
+    "schedule",
 )
 
 #: 失败注入器: ``(point, ordinal) -> None``。
@@ -398,6 +400,23 @@ class WorkspacePersistence:
 
     def load_sessions(self) -> list[ClassSession]:
         return self._repos.sessions.load_all()
+
+    # ------------------------------------------------------------------
+    # 日程 (m006)
+    # ------------------------------------------------------------------
+
+    def save_schedule_entry(self, entry: ScheduleEntry) -> None:
+        self._write("schedule", lambda: self._repos.schedule.save(entry))
+
+    def delete_schedule_entry(self, entry_id: str) -> bool:
+        return bool(
+            self._write(
+                "schedule", lambda: self._repos.schedule.delete_entry(entry_id)
+            )
+        )
+
+    def load_schedule_entries(self) -> list[ScheduleEntry]:
+        return self._repos.schedule.load_all()
 
     # ------------------------------------------------------------------
     # 材料注册表

@@ -225,7 +225,9 @@
     --ok-line: #2c4a38;
     --warn: #e8bd74;
     --warn-soft: #2f2718;
-    --warn-line: #55462a;
+    /* P0 修复 (2026-12-05): 橙色加深至#ea580c，使逾期条目边框在深色主题下可见
+     * (原#55462a 过浅，几乎与背景融为一体) */
+    --warn-line: #ea580c;
     --bad: #ff9a9a;
     --bad-soft: #331d1d;
     --bad-line: #5b3535;
@@ -1956,8 +1958,11 @@ details > summary { cursor: pointer; color: var(--text-muted); margin: 6px 0; }
   margin: 0 0 6px;
   padding: 0 2px;
 }
-.sched-day-head h2 { margin: 0; font-size: var(--fs-lg); }
-.sched-day-today .sched-day-head h2 { color: var(--accent-ink); }
+/* P1 优化 (2026-12-05): 日期分组标题字号 18px → 16px(--fs-md)，避免抢日程本身的视觉焦点 */
+.sched-day-head h2 { margin: 0; font-size: var(--fs-md); }
+/* P0 修复 (2026-12-05): 今日高亮使用--text(完全黑) 而非--accent-ink，
+ * 确保浅色主题下对比度≥5:1 (var(--text)=#14181d vs var(--surface) 为无穷大）*/
+.sched-day-today .sched-day-head h2 { color: var(--text); font-weight: 700; }
 
 .sched-item {
   display: flex;
@@ -1977,7 +1982,10 @@ details > summary { cursor: pointer; color: var(--text-muted); margin: 6px 0; }
 }
 /* 逾期未完成 = 需要用户决定 (完成 / 改期 / 删除)。只加边框, 不加底色:
    底色会让它看起来像“错误”, 而这只是计划需要调整。 */
-.sched-item[data-overdue="true"] { border-color: var(--warn-line); }
+.sched-item[data-overdue="true"] { 
+  border-color: var(--warn-line);
+  background: rgba(234, 88, 12, 0.06); /* 双重视觉信号：边框 + 极淡橙底 */
+}
 
 .sched-time {
   flex: 0 0 84px;

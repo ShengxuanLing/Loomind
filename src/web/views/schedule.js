@@ -120,7 +120,7 @@ function scheduleForm(entries, today) {
   const courseId = (editing && editing.course_id) || state.courseId ||
     ((__courseCache[0] || {}).course_id || '');
   const value = (key, fallback) => esc((editing && editing[key]) || fallback || '');
-  return '<div class="card sched-form-card">' +
+  return '<div id="sched-form-anchor"></div><div class="card sched-form-card">' +
     '<div class="card-head"><h2>' + esc(editing ? t('schedule.editTitle') : t('schedule.addTitle')) + '</h2>' +
     '<span class="tiny muted">' + esc(t('schedule.formHint')) + '</span></div>' +
     '<form id="schedule-form" class="sched-form" data-entry-id="' +
@@ -259,8 +259,10 @@ async function pageSchedule() {
             '</h2><span class="tiny muted">' + esc(group.date) + '</span></header>' +
             // 今天的组用引导性文案，其他日期用通用文案。
             (group.date === serverToday
-              ? emptyState(t('schedule.emptyToday')) +
-                '<p class="small muted">' + esc(t('schedule.addTodayHint')) + '</p>'
+              ? '<div class="empty">' + esc(t('schedule.emptyToday')) +
+                '</div>' +
+                '<p class="small muted">' + esc(t('schedule.addTodayHint')) + ' '
+                  + '<a href="#sched-form-anchor">' + esc(t('schedule.goToAddForm')) + '</a></p>'
               : emptyState(t('schedule.empty')) +
                 '<p class="small muted">' + esc(t('schedule.emptyHint')) + '</p>') +
             '</section>'

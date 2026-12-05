@@ -236,6 +236,82 @@ def build_router(workspace: Workspace) -> Router:
     router.post("/api/sessions/{session_id}/process", process_session)
 
     # ------------------------------------------------------------------
+    # 日程 (Schedule)
+    # ------------------------------------------------------------------
+
+    def list_schedule(request: Request) -> ApiResponse:
+        """日程列表 + 本机今天。
+
+        ``from`` / ``to`` 是**闭区间** (``YYYY-MM-DD``)。区间不传时不过滤,
+        调用方自己决定看多远 —— 服务端不把“过去的条目”偷偷藏起来。
+        """
+        entries = workspace.list_schedule(
+            course_id=request.q("course_id"),
+            date_from=request.q("from"),
+            date_to=request.q("to"),
+            status=request.q("status"),
+            kind=request.q("kind"),
+        )
+        return success(
+            {
+                "entries": entries,
+                "today": workspace.schedule_today(),
+                "count": len(entries),
+            }
+        )
+
+    def create_schedule_entry(request: Request) -> ApiResponse:
+        body = request.json_body()
+        course_id = body.get("course_id") or request.q("course_id")
+        if not course_id:
+            raise InvalidInputError("course_id is required")
+        before = {e["entry_id"] for e in workspace.list_schedule()}
+        dto = workspace.create_schedule_entry(
+            str(course_id),
+            str(body.get("title", "") or ""),
+            str(body.get("date", "") or ""),
+            start=str(body.get("start", "") or ""),
+            end=str(body.get("end", "") or ""),
+            kind=str(body.get("kind", "") or "study"),
+            notes=str(body.get("notes", "") or ""),
+            source="manual",
+        )
+        created = dto["entry_id"] not in before
+        return success(dto, status=201 if created else 200)
+
+    def update_schedule_entry(request: Request) -> ApiResponse:
+        body = request.json_body()
+        fields = {
+            key: body[key]
+            for key in (
+                "course_id",
+                "title",
+                "date",
+                "start",
+                "end",
+                "kind",
+                "status",
+                "notes",
+            )
+            if key in body
+        }
+        return success(
+            workspace.update_schedule_entry(request.params["entry_id"], **fields)
+        )
+
+    def delete_schedule_entry(request: Request) -> ApiResponse:
+        return success(workspace.delete_schedule_entry(request.params["entry_id"]))
+
+    def get_schedule_entry(request: Request) -> ApiResponse:
+        return success(workspace.get_schedule_entry(request.params["entry_id"]))
+
+    router.get("/api/schedule", list_schedule)
+    router.post("/api/schedule", create_schedule_entry)
+    router.get("/api/schedule/{entry_id}", get_schedule_entry)
+    router.patch("/api/schedule/{entry_id}", update_schedule_entry)
+    router.delete("/api/schedule/{entry_id}", delete_schedule_entry)
+
+    # ------------------------------------------------------------------
     # materials
     # ------------------------------------------------------------------
 
@@ -1430,5 +1506,74 @@ def build_router(workspace: Workspace) -> Router:
     router.patch("/api/settings", patch_settings)
     router.post("/api/settings/update-check", update_check)
     router.post("/api/settings/update-install", update_install)
+
+    # ------------------------------------------------------------------
+    # 对话式助手 (本地 / 自建 OpenAI-compatible 模型)
+    # ------------------------------------------------------------------
+    #
+    # 与材料 AI 管线完全独立: 未启用时 status 正常返回 enabled=False,
+    # chat/confirm 统一 400 INVALID_INPUT。写动作只经 confirm 入口落库,
+    # 这里不做任何业务判断 (规则在 assistant/service.py + tools.py)。
+
+    def assistant_status(request: Request) -> ApiResponse:
+        return success(workspace.assistant_status())
+
+    def assistant_tools(request: Request) -> ApiResponse:
+        return success({"tools": workspace.assistant_tools()})
+
+    def assistant_chat(request: Request) -> ApiResponse:
+        body = request.json_body()
+        message = str(body.get("message") or "")
+        history = body.get("history") or []
+        if not isinstance(history, list):
+            raise InvalidInputError("history must be an array")
+        return success(
+            workspace.assistant_chat(
+                message,
+                history=history,
+                course_id=body.get("course_id") or None,
+                mode=str(body.get("mode") or "confirm"),
+            )
+        )
+
+    def assistant_confirm(request: Request) -> ApiResponse:
+        body = request.json_body()
+        token = str(body.get("token") or "")
+        if not token:
+            raise InvalidInputError("token is required")
+        return success(workspace.assistant_confirm(token, bool(body.get("approve"))))
+
+    def patch_assistant_config(request: Request) -> ApiResponse:
+        body = request.json_body()
+        allowed = {
+            "enabled",
+            "base_url",
+            "model",
+            "timeout_seconds",
+            "json_mode",
+            "api_key",
+            "clear_api_key",
+        }
+        fields = {k: v for k, v in body.items() if k in allowed}
+        if not fields:
+            raise InvalidInputError(
+                "no updatable assistant setting supplied; allowed: %s"
+                % sorted(allowed)
+            )
+        try:
+            snapshot = workspace.update_assistant_settings(**fields)
+        except ValueError as exc:
+            raise InvalidInputError(str(exc)) from exc
+        return success(snapshot)
+
+    def test_assistant_config(request: Request) -> ApiResponse:
+        return success(workspace.test_assistant_connection())
+
+    router.get("/api/assistant/status", assistant_status)
+    router.get("/api/assistant/tools", assistant_tools)
+    router.post("/api/assistant/chat", assistant_chat)
+    router.post("/api/assistant/confirm", assistant_confirm)
+    router.patch("/api/assistant/config", patch_assistant_config)
+    router.post("/api/assistant/test", test_assistant_config)
 
     return router

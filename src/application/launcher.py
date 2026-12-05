@@ -34,7 +34,7 @@ import socket
 import subprocess
 import sys
 import time
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from functools import partial
 from typing import Any, Callable, Optional
 
@@ -341,6 +341,7 @@ def is_our_service(host: str, port: int, *, timeout: float = 2.0) -> bool:
     ``/api/health``, 确认对面是本应用。
     """
     import json
+    import urllib.error
     import urllib.request
 
     if port <= 0:
@@ -348,8 +349,21 @@ def is_our_service(host: str, port: int, *, timeout: float = 2.0) -> bool:
     url = f"http://{_probe_host(host)}:{port}/api/health"
     try:
         with urllib.request.urlopen(url, timeout=timeout) as resp:
-            payload = json.loads(resp.read().decode("utf-8"))
+            raw = resp.read().decode("utf-8")
+    except urllib.error.HTTPError as exc:
+        # 本应用的 /api/health 在未就绪时返回 **503**, 但响应体仍带
+        # application="Loomind"。旧实现把 HTTPError 一律当"不是我们",
+        # 于是降级状态下 stop 会拒绝停止自己的服务 (2026-12-03 实测)。
+        # 只要响应体能解析出本应用名, 就确认身份。
+        try:
+            raw = exc.read().decode("utf-8")
+        except Exception:  # noqa: BLE001
+            return False
     except Exception:  # noqa: BLE001 - 连不上 / 非 HTTP / 非 JSON 都算"不是我们"
+        return False
+    try:
+        payload = json.loads(raw)
+    except ValueError:
         return False
     return _contains_application_name(payload)
 
@@ -485,11 +499,23 @@ def validate_environment(config: AppConfig) -> EnvironmentReport:
         )
 
     # 6. 端口
-    if is_port_free(config.host, config.port):
-        report.checks.append(CheckResult("port", ok=True, detail=f"{config.host}:{config.port}"))
+    # 启动器在默认端口被别的程序占用时会自动挑一个相邻端口并写进 .run/
+    # launcher.port。 health 必须读那个端口, 否则会拿"默认端口被占"误报
+    # 红灯 (真实案例: scrcpy 的 adb forward 占了 8765, 服务实际在 8766)。
+    effective_port = read_running_port(config.data_dir) or config.port
+    if is_port_free(config.host, effective_port) or is_our_service(
+        config.host, effective_port
+    ):
+        report.checks.append(
+            CheckResult("port", ok=True, detail=f"{config.host}:{effective_port}")
+        )
     else:
         report.checks.append(
-            CheckResult("port", ok=False, detail=f"Port {config.port} is already in use.")
+            CheckResult(
+                "port",
+                ok=False,
+                detail=f"Port {effective_port} is already in use.",
+            )
         )
 
     return report
@@ -763,21 +789,50 @@ def main(argv: Optional[list[str]] = None) -> int:
         return EXIT_OK
 
     if command == "start":
-        try:
-            Launcher(
-                config,
-                browser_opener=partial(_open_browser, state_dir=config.data_dir),
-            ).start(block=True)
-        except PortInUseError as exc:
-            _emit_error(str(exc.message))
-            return EXIT_STARTUP_ERROR
-        except ApplicationError as exc:
-            _emit_error(f"[{exc.code}] {exc.message}")
-            return EXIT_STARTUP_ERROR
-        except OSError as exc:
-            _emit_error(f"startup failed: {exc}")
-            return EXIT_STARTUP_ERROR
-        return EXIT_OK
+        # 默认端口上已经有本应用 -> 不再起第二个实例, 打开既有界面即可。
+        if is_our_service(config.host, config.port):
+            existing = f"http://{_probe_host(config.host)}:{config.port}/"
+            _open_browser(existing, state_dir=config.data_dir)
+            _emit(f"already running; opened {existing}")
+            return EXIT_OK
+
+        # 端口被**别的程序**占用 (实测: scrcpy/adb 把 8765 forward 到手机)
+        # 时不要让双击 start.bat 直接闪退 —— 在相邻端口里找一个空闲的。
+        # 实际端口写进 .run/launcher.port, stop / health 都读它。
+        candidates = [config.port]
+        if config.port:
+            candidates.extend(range(config.port + 1, min(config.port + 21, 65536)))
+        last_port_error: Optional[str] = None
+        for port in candidates:
+            if not is_port_free(config.host, port):
+                continue
+            attempt = config
+            if port != config.port:
+                attempt = replace(
+                    config,
+                    port=port,
+                    sources={**dict(config.sources), "port": "auto-fallback"},
+                )
+            try:
+                Launcher(
+                    attempt,
+                    browser_opener=partial(_open_browser, state_dir=attempt.data_dir),
+                ).start(block=True)
+                return EXIT_OK
+            except PortInUseError as exc:
+                last_port_error = str(exc.message)
+                continue
+            except ApplicationError as exc:
+                _emit_error(f"[{exc.code}] {exc.message}")
+                return EXIT_STARTUP_ERROR
+            except OSError as exc:
+                _emit_error(f"startup failed: {exc}")
+                return EXIT_STARTUP_ERROR
+        _emit_error(
+            last_port_error
+            or "no free port found near %d (tried %d)" % (config.port, len(candidates))
+        )
+        return EXIT_STARTUP_ERROR
 
     if command == "stop":
         pid = find_running_pid(config.data_dir)

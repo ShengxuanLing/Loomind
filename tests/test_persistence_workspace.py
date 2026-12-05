@@ -127,6 +127,7 @@ class TestFirstStartup:
             "evaluation_results",
             "study_plans",
             "learning_paths",
+            "schedule_entries",
         ):
             assert expected in tables, f"缺少表 {expected}"
 

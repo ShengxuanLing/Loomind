@@ -20,7 +20,7 @@
 
 //: 设置页分区白名单。hash 里给了白名单之外的段 -> 回落 'general'
 //: (绝不渲染一个空页面, 也绝不因为深链里一个拼错的分区就报错)。
-const SETTINGS_SECTIONS = ['general', 'ai', 'system'];
+const SETTINGS_SECTIONS = ['general', 'ai', 'assistant', 'system'];
 
 //: AI mode -> 状态说明的 i18n key。``mode`` 是后端真相 (disabled / fake /
 //: real / manual), 说明文字刻意放在前端三语表里 —— 模式取值是技术标识,
@@ -39,6 +39,7 @@ function aiStatusKey(mode) {
 function settingsNavLabel(name) {
   if (name === 'general') return t('settings.nav.general');
   if (name === 'ai') return t('settings.nav.ai');
+  if (name === 'assistant') return t('settings.nav.assistant');
   return t('settings.nav.system');
 }
 
@@ -115,6 +116,78 @@ function settingsAiHtml(snap) {
     '</section>';
 }
 
+function assistantReasonKey(code) {
+  if (code === 'disabled') return 'settings.assistant.reasonDisabled';
+  if (code === 'missing_model') return 'settings.assistant.reasonModel';
+  if (code === 'incomplete_endpoint') return 'settings.assistant.reasonEndpoint';
+  if (code === 'provider_error') return 'settings.assistant.reasonProvider';
+  return '';
+}
+
+function settingsAssistantHtml(snap) {
+  const asst = snap.assistant || {};
+  // 开关表示“用户保存过的意图”，状态行表示“实际生效”。
+  // 旧版用生效状态画开关，于是“已保存但没连上”会画成关，
+  // 而用户手动拨开后又没保存，就出现“开关开着却红字说未启用”。
+  const saved = asst.enabled_setting;
+  const enabled = saved === true || (saved === null && Boolean(asst.enabled));
+  const checked = enabled ? ' checked' : '';
+  const keySaved = Boolean(asst.api_key_present);
+  const keyHint = keySaved
+    ? t('settings.assistant.keySaved')
+    : t('settings.assistant.keyMissing');
+  const protection = asst.key_protection === 'dpapi'
+    ? t('settings.assistant.protectedDpapi')
+    : t('settings.assistant.protectedPlain');
+  const stateKey = enabled && asst.enabled
+    ? 'settings.assistant.stateOn'
+    : (enabled ? 'settings.assistant.statePending' : 'settings.assistant.stateOff');
+  const stateRow =
+    '<div class="settings-row"><span class="settings-row-label">' +
+    t('settings.assistant.stateLabel') + '</span>' +
+    '<span class="settings-row-note' + (enabled && !asst.enabled ? ' warn' : '') + '">' +
+    t(stateKey) + '</span></div>';
+  const reasonKey = assistantReasonKey(asst.reason_code);
+  const reason = reasonKey
+    ? '<p class="settings-row-note warn">' + t(reasonKey) + '</p>'
+    : '';
+  return '<section class="settings-card">' +
+    '<h2>' + t('settings.assistant.title') + '</h2>' +
+    '<p class="settings-desc">' + t('settings.assistant.desc') + '</p>' +
+    '<div class="settings-row"><span class="settings-row-label" id="label-assistant">' +
+    t('settings.assistant.enable') + '</span>' +
+    '<label class="switch"><input type="checkbox" id="toggle-assistant-enabled"' +
+    ' aria-labelledby="label-assistant"' + checked + '>' +
+    '<span class="switch-track" aria-hidden="true">' +
+    '<span class="switch-knob"></span></span></label></div>' +
+    '<div class="settings-field"><span>' + t('settings.assistant.baseUrl') + '</span>' +
+    '<input type="url" id="assistant-base-url" autocomplete="off"' +
+    ' placeholder="…/v1" value="' + esc(String(asst.base_url || '')) + '"></div>' +
+    '<div class="settings-field"><span>' + t('settings.assistant.model') + '</span>' +
+    '<input type="text" id="assistant-model" autocomplete="off"' +
+    ' value="' + esc(String(asst.model || '')) + '"></div>' +
+    '<div class="settings-field"><span>' + t('settings.assistant.apiKey') + '</span>' +
+    '<input type="password" id="assistant-api-key" autocomplete="new-password"' +
+    ' placeholder="' + esc(keyHint) + '"></div>' +
+    '<div class="settings-field"><span>' + t('settings.assistant.timeout') + '</span>' +
+    '<input type="number" id="assistant-timeout" min="1" max="600"' +
+    ' value="' + esc(String(asst.timeout_seconds || 60)) + '"></div>' +
+    '<div class="settings-row"><span class="settings-row-label">' +
+    t('settings.assistant.keyState') + '</span>' +
+    '<span class="settings-row-note">' + esc(keyHint) + ' · ' + esc(protection) +
+    '</span></div>' + stateRow + reason +
+    '<div class="settings-actions">' +
+    '<button type="button" class="primary" id="assistant-save">' +
+    t('settings.assistant.save') + '</button>' +
+    '<button type="button" id="assistant-test">' +
+    t('settings.assistant.test') + '</button>' +
+    (keySaved ? '<button type="button" id="assistant-clear-key">' +
+      t('settings.assistant.clearKey') + '</button>' : '') +
+    '</div>' +
+    '<div id="assistant-test-result" class="update-result" aria-live="polite"></div>' +
+    '</section>';
+}
+
 function settingsSystemHtml(snap) {
   const auto = snap.autostart || {};
   const supported = Boolean(auto.supported);
@@ -158,7 +231,8 @@ function settingsSystemHtml(snap) {
 
 function settingsPageHtml(section, snap) {
   const body = section === 'ai' ? settingsAiHtml(snap)
-    : (section === 'system' ? settingsSystemHtml(snap) : settingsGeneralHtml(snap));
+    : (section === 'assistant' ? settingsAssistantHtml(snap)
+      : (section === 'system' ? settingsSystemHtml(snap) : settingsGeneralHtml(snap)));
   return '<div class="settings-layout">' +
     '<nav class="settings-nav" aria-label="' + t('settings.title') + '">' +
     settingsNavHtml(section) + '</nav>' +
@@ -225,6 +299,9 @@ function wireSettingsPage(section, snap) {
   if (section === 'ai') {
     wireSettingToggle('toggle-local-ai', 'local_ai_enabled');
   }
+  if (section === 'assistant') {
+    wireAssistantSettings();
+  }
   if (section === 'system') {
     wireSettingToggle('toggle-autostart', 'autostart');
     wireSettingToggle('toggle-auto-update', 'auto_update_check');
@@ -257,6 +334,120 @@ function wireSettingsPage(section, snap) {
           });
       });
     }
+  }
+}
+
+function assistantTestResult(text, bad) {
+  const el = document.getElementById('assistant-test-result');
+  if (!el) return;
+  el.textContent = text;
+  el.className = 'update-result' + (bad ? ' update-result-bad' : '');
+}
+
+/**
+ * 助手设置：显式 Save（URL / 模型 / 密钥 / 超时要一起生效），另有测试连接
+ * 与清除密钥。密钥输入框**永远不回填** —— 后端只回 api_key_present，明文
+ * 不经过 HTTP 响应。
+ */
+function assistantFormPatch() {
+  const enabled = document.getElementById('toggle-assistant-enabled');
+  const baseUrl = document.getElementById('assistant-base-url');
+  const model = document.getElementById('assistant-model');
+  const apiKey = document.getElementById('assistant-api-key');
+  const timeout = document.getElementById('assistant-timeout');
+  const body = {
+    enabled: Boolean(enabled && enabled.checked),
+    base_url: String(baseUrl ? baseUrl.value : '').trim(),
+    model: String(model ? model.value : '').trim(),
+    timeout_seconds: Number(timeout ? timeout.value : 60) || 60
+  };
+  const key = String(apiKey ? apiKey.value : '').trim();
+  if (key) body.api_key = key;
+  return body;
+}
+
+function assistantSaveError(err) {
+  toast(t('settings.saveFailed') + ': ' +
+    (err && err.message ? err.message : err), 'bad');
+}
+
+function wireAssistantSettings() {
+  // 开关与其他设置项一样**立即保存**，不留“界面开着、服务端没改”的中间态。
+  const toggle = document.getElementById('toggle-assistant-enabled');
+  if (toggle && toggle.addEventListener) {
+    toggle.addEventListener('change', () => {
+      const value = toggle.checked;
+      api('/assistant/config', { method: 'PATCH', body: { enabled: value } })
+        .then((updated) => {
+          __settingsSnap = updated;
+          toast(t('settings.assistant.saved'));
+          route();
+        })
+        .catch((err) => {
+          toggle.checked = !value;
+          assistantSaveError(err);
+        });
+    });
+  }
+
+  const save = document.getElementById('assistant-save');
+  if (save && save.addEventListener) {
+    save.addEventListener('click', () => {
+      save.disabled = true;
+      api('/assistant/config', { method: 'PATCH', body: assistantFormPatch() })
+        .then(() => {
+          toast(t('settings.assistant.saved'));
+          route();
+        })
+        .catch((err) => {
+          save.disabled = false;
+          assistantSaveError(err);
+        });
+    });
+  }
+
+  // 测试连接前先保存当前表单 —— 否则测试的是旧状态，红字会指向上一次的配置。
+  const test = document.getElementById('assistant-test');
+  if (test && test.addEventListener) {
+    test.addEventListener('click', () => {
+      test.disabled = true;
+      assistantTestResult(t('settings.assistant.testing'), false);
+      api('/assistant/config', { method: 'PATCH', body: assistantFormPatch() })
+        .then(() => api('/assistant/test', { method: 'POST' }))
+        .then((result) => {
+          test.disabled = false;
+          const key = result && result.reason_code
+            ? assistantReasonKey(result.reason_code) : '';
+          assistantTestResult(
+            result && result.ok
+              ? t('settings.assistant.testOk', { ms: Math.round(Number(result.latency_ms || 0)) })
+              : t('settings.assistant.testFail', {
+                e: key ? t(key) : ((result && result.error) || 'unknown')
+              }),
+            !(result && result.ok));
+        })
+        .catch((err) => {
+          test.disabled = false;
+          assistantTestResult(
+            t('settings.assistant.testFail', { e: (err && err.message) || err }), true);
+        });
+    });
+  }
+
+  const clear = document.getElementById('assistant-clear-key');
+  if (clear && clear.addEventListener) {
+    clear.addEventListener('click', () => {
+      clear.disabled = true;
+      api('/assistant/config', { method: 'PATCH', body: { clear_api_key: true } })
+        .then(() => {
+          toast(t('settings.assistant.keyCleared'));
+          route();
+        })
+        .catch((err) => {
+          clear.disabled = false;
+          assistantSaveError(err);
+        });
+    });
   }
 }
 

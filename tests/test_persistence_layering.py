@@ -86,6 +86,7 @@ def test_persistence_package_actually_uses_sqlite3():
         "exercises.py",
         "answer_evaluation.py",
         "study_plan.py",
+        "schedule.py",
         "student_learning.py",
     ],
 )

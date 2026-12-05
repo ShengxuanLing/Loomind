@@ -110,6 +110,11 @@ TABLES: dict[str, TableSpec] = {
         pk_columns=("course_id", "student_id", "target_knowledge_point_id"),
         order_by="course_id, student_id, target_knowledge_point_id",
     ),
+    # --- 日程 (m006) ---
+    # 全序: 同一天同一开始时间的条目靠 entry_id 定序, 不依赖 SQLite 的行序。
+    "schedule_entries": _spec(
+        "schedule_entries", "entry_id", "date, start_time, entry_id"
+    ),
     # --- Task 68: 课程范围内的身份 (见 migration 003) ---
     #
     # 业务 ID 是内容寻址的, 两门课用同一份讲义会得到同一个 knowledge_id。

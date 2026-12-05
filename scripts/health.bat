@@ -9,4 +9,10 @@ if not exist "%PYTHON%" set "PYTHON=python"
 
 cd /d "%~dp0.."
 "%PYTHON%" -m src.application.launcher health %*
-exit /b %errorlevel%
+set "RC=%errorlevel%"
+if not "%RC%"=="0" (
+  echo.
+  echo [自检失败] 详情见上方；窗口保留以便查看。
+  pause
+)
+exit /b %RC%

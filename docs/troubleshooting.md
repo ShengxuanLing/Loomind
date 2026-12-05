@@ -23,7 +23,18 @@ python -m src.application.cli --print-config
 
 `.bat` 里 `cd` 到仓库根目录后调 `python -m src.application.launcher start`。
 如果 Python 找不到，脚本会回落到裸 `python`，而裸 `python` 可能是 Windows 商店的
-占位程序（它什么都不做就退出）。
+占位程序（它什么都不做就退出）。现在失败时 `.bat` 会 `pause` 保留窗口，先把窗口里
+的错误读完再关。
+
+常见真实原因（2026-12-03）：默认的 **8765** 端口被 scrcpy/adb 的
+`adb forward tcp:8765 tcp:8765` 占用。启动器现在会自动在相邻端口里挑一个空闲的
+（例如 8767），把实际端口写进 `<data_dir>/.run/launcher.port`，浏览器也打开真实端口；
+`stop.bat` / `health.bat` 都读这个端口，不需要手工配 `--port`。
+如果不想自动换端口，可以移除转发：
+
+```bash
+adb forward --remove tcp:8765
+```
 
 排查：
 
@@ -43,7 +54,8 @@ Python\pythoncore-3.14-64\python.exe -m src.application.launcher health
 PortInUseError
 ```
 
-`launcher` 会把 `OSError` 翻成友好提示而不是 traceback。三种处理：
+`launcher` 会把 `OSError` 翻成友好提示而不是 traceback。若默认端口被**别的程序**
+占用，现在会先自动尝试 8766–8785；全部被占才会报这个错。三种手工处理：
 
 ```bash
 python -m src.application.launcher start --port 0        # 由系统分配一个空闲端口
@@ -69,7 +81,12 @@ an unrelated program). Re-run 'stop --force' to kill it anyway.
 
 现在的 `stop` 会先握手：读 `launcher.port`，对 `/api/health` 发一次请求，
 递归确认响应里的 `application` 字段是本应用。确认不了就只清理陈旧标记、报错退出
-（退出码 3）。
+（退出码 3）。**降级状态返回 HTTP 503 也算本应用**——只要响应体里带
+`application: "Loomind"` 就能确认身份；旧实现把 503 当成"不是我们"，服务降级时
+反而停不掉自己。
+
+如果 stop 报的是 `Refusing to kill PID ...` 且端口已经不是 8765，先确认
+`<data_dir>/.run/launcher.port` 是否存在（自动换端口时会写它）。
 
 确实要强杀（比如服务已经半死、health 不响应但进程确实是你启动的）：
 
@@ -317,6 +334,27 @@ backup schema version 3 is newer than this build supports (2)
 升级到能读那个版本的程序，或者从更早的归档恢复。
 
 ## 界面类
+
+### 助手开关亮着，下面却红字说“未启用”
+
+2026-12-03 修复。旧版开关画的是**生效状态**（`assistant.enabled`），而红字是
+后端原文的 `reason`；用户手动拨开开关但没点保存时，两个状态就会互相矛盾。
+现在：
+
+- 开关画**已保存的意图**（`enabled_setting`），`null` 时才回落生效状态；
+- 开关的 `change` 事件立即 `PATCH /api/assistant/config`，不再有“界面开了、
+  服务端没改”的中间态；
+- 「测试连接」先保存当前表单再发测试请求，测的一定是眼前这份配置；
+- 状态行区分「未启用 / 已启用并连接成功 / 设置已开启但尚未连接成功」，
+  原因由后端的 `reason_code` 映射成三语文案，不再直接显示英文原文。
+
+后端 `assistant_status()` 现在返回稳定的 `reason_code`
+（`disabled` / `missing_model` / `incomplete_endpoint` / `provider_error`）。
+
+### 右下角助手图标是歪的
+
+同一个截图里发现：星光图标只描边不填充，且全局 `button` 的 6px 内边距让它
+偏离按钮中心。现在图标改成实心居中星光，按钮显式 `padding: 0`。
 
 ### 切换语言后页面还是中文
 

@@ -1431,6 +1431,7 @@ class TestUi:
         declared = {
             "pageDashboard": "#/",
             "pageToday": "#/today",
+            "pageSchedule": "#/schedule",
             "pageLearn": "#/today",
             "pageLearnKnowledge": "#/today",
             "pageReview": "#/review",

@@ -537,6 +537,9 @@ class TestTransactionBoundary:
                 course_id, box["student_id"], exercise["exercise_id"], "b"
             )
             workspace.study_plan(course_id, box["student_id"])
+            workspace.create_schedule_entry(
+                course_id, "Repaso", "2026-10-20", start="19:00", end="20:00"
+            )
             path = LearningPath.from_dict(
                 workspace.learning_path(course_id, candidate)
             )
@@ -656,6 +659,17 @@ class TestFaultInjectionPoints:
             built,
             "session",
             lambda w: w.create_session(built["course_id"], session_number=99, title="Nueva"),
+        )
+
+    def test_failing_after_a_schedule_insert_rolls_back(self, make_sandbox, built) -> None:
+        """日程是唯一自带业务表的写动作 —— 它也必须整条回滚 (m006)。"""
+        _expect_rollback(
+            make_sandbox,
+            built,
+            "schedule",
+            lambda w: w.create_schedule_entry(
+                built["course_id"], "Repaso", "2026-10-21", start="18:00"
+            ),
         )
 
     def test_failing_after_an_organization_write_rolls_back(self, make_sandbox, built) -> None:

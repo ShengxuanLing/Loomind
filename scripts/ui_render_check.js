@@ -39,11 +39,13 @@ const WEB_FILES = [
   'views/knowledge-graph.js',
   'views/materials.js',
   'views/courses.js',
+  'views/schedule.js',
   'views/shared.js',
   'views/exercises.js',
   'views/mistakes.js',
   'views/review-pack.js',
   'views/settings.js',
+  'views/assistant.js',
 ];
 
 const WEB_SOURCES = WEB_FILES.map((rel) => ({
@@ -1024,7 +1026,7 @@ function mistakeDetail(overrides) {
  * <span> 换回 <a href>, 并把下面四项加回本数组即可。
  */
 const RAIL = [
-  '#/', '#/today', '#/reviews',
+  '#/', '#/today', '#/schedule', '#/reviews',
   '#/courses', '#/materials', '#/knowledge', '#/settings',
 ];
 

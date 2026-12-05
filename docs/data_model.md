@@ -246,3 +246,30 @@ SQLite 在线备份 API 要在源连接上取得读锁，而 `BEGIN IMMEDIATE` �
 见 [backup_restore.md](backup_restore.md)。要点：归档由 `manifest.json` +
 `database.sqlite` + 材料文件组成；清单里带 `backup_version` 与 `schema_version`，
 后者用于在**第一个破坏性步骤之前**拒绝来自更新版本的归档。
+
+---
+
+## 日程（Schedule）
+
+```
+ScheduleEntry ──→ Course
+ 计划时间块        作用域
+```
+
+| 字段 | 说明 |
+| --- | --- |
+| `entry_id` | 内容寻址（course_id + date + start + kind + 规范化标题），重复登记幂等 |
+| `course_id` | 必填，外键指向 `courses`（日程挂在课程上，删除课程级联删除） |
+| `title` | 必填，≤200 字符 |
+| `date` | `YYYY-MM-DD`，必须是真实日历日期 |
+| `start` / `end` | `HH:MM`，可留空；给了 `end` 就必须晚于 `start` |
+| `kind` | `class`（课堂）/ `study`（自学） |
+| `status` | `planned` / `done` / `cancelled` |
+| `notes` | ≤2000 字符 |
+| `source` | `manual` / `assistant`（界面据此显示“助手登记”） |
+| `created_at` / `updated_at` | 运行期元数据，**不参与** identity |
+
+课堂 vs 日程的边界：`ClassSession` 是事实（有材料 / 证据支撑），
+`ScheduleEntry` 是计划（允许“还没发生”，删除不影响任何证据链）。
+表 `schedule_entries` 由 migration 006 创建，查询列为
+`course_id / date / start_time / end_time`，权威数据仍在 `payload`。

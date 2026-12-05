@@ -22,7 +22,7 @@ from __future__ import annotations
 import datetime as _dt
 from typing import Callable
 
-__all__ = ["utc_now", "utc_now_iso", "Clock", "fixed_clock"]
+__all__ = ["utc_now", "utc_now_iso", "local_today", "Clock", "fixed_clock"]
 
 
 def utc_now() -> _dt.datetime:
@@ -47,6 +47,19 @@ def utc_now_iso() -> str:
     不参与任何 identity 计算。
     """
     return _dt.datetime.now(_dt.timezone.utc).replace(microsecond=0).isoformat()
+
+
+def local_today() -> str:
+    """本机日历日 (``YYYY-MM-DD``)。
+
+    为什么不是 UTC 日期: 日程是“我今天要去上课 / 我今晚复习”这种**本地日历**
+    语义。Loomind 是单机应用, 服务进程与用户在同一台机器上, 所以本地日就是
+    用户看到的日期。用 UTC 日会在东八区的早上 8 点之前把“今天”判成昨天。
+
+    与 :func:`utc_now_iso` 一样, 这是**运行期元数据** (今天是哪一天), 绝不参与
+    任何 identity 计算; 需要确定性的调用方应注入固定日期。
+    """
+    return _dt.date.today().isoformat()
 
 
 #: 可注入时钟: 返回 ISO-8601 字符串。

@@ -8,4 +8,10 @@ if not exist "%PYTHON%" set "PYTHON=python"
 
 cd /d "%~dp0.."
 "%PYTHON%" -m src.application.launcher stop %*
-exit /b %errorlevel%
+set "RC=%errorlevel%"
+if not "%RC%"=="0" (
+  echo.
+  echo [停止失败] 详情见上方；窗口保留以便查看。
+  pause
+)
+exit /b %RC%

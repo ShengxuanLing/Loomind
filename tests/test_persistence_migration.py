@@ -47,8 +47,8 @@ def db(db_path):
 # ----------------------------------------------------------------------
 
 
-def test_latest_version_is_five():
-    assert latest_version() == 5
+def test_latest_version_is_six():
+    assert latest_version() == 6
 
 
 def test_chain_versions_are_strictly_increasing():

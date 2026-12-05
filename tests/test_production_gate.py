@@ -84,6 +84,7 @@ RESTART_MATRIX: tuple[tuple[str, str, str], ...] = (
     ("evaluation", "EvaluationResult", "stored"),
     ("study_plan", "StudyPlan 快照行", "stored"),
     ("learning_path", "LearningPath", "derived"),
+    ("schedule", "ScheduleEntry", "stored"),
 )
 
 #: F 门点名的禁止技术。键是"人读的名字", 值是真正会被 import 的模块名。
@@ -479,9 +480,9 @@ class TestPersistenceRestartMatrix:
     """
 
     def test_the_matrix_has_thirteen_rows(self) -> None:
-        assert len(RESTART_MATRIX) == 13, "spec 要求 13 行"
+        assert len(RESTART_MATRIX) == 14, "矩阵必须覆盖全部落盘步骤"
         names = [row[0] for row in RESTART_MATRIX]
-        assert len(set(names)) == 13, f"矩阵有重名: {names}"
+        assert len(set(names)) == 14, f"矩阵有重名: {names}"
 
     def test_the_matrix_matches_the_named_fault_points(self) -> None:
         """矩阵的行必须与 ``FAULT_POINTS`` 完全一致 —— 否则口径会漂。"""
@@ -1352,28 +1353,29 @@ class TestVersionAndDocumentation:
         )
 
     def test_the_migration_chain_is_complete_and_contiguous(self) -> None:
-        """迁移链必须是 5 条且版本连续 (m001..m005)。
+        """迁移链必须是 6 条且版本连续 (m001..m006)。
 
         P1-5「去脆弱」: 不再靠文档关键字断言迁移数量, 而是直接读
         ``src.persistence.migrations`` 的真源。TASK-106 追加了
-        m005 ``drop_flashcards`` (见 ``src/persistence/migrations/m005_drop_flashcards.py``),
-        所以迁移链现在是 5 条且版本号严格连续 (缺一条或插一条都会在这里炸)。
+        m005 ``drop_flashcards``; 日程功能追加了 m006 ``schedule_entries``。
+        迁移链现在是 6 条且版本号严格连续 (缺一条或插一条都会在这里炸)。
         """
         from src.persistence.migrations import MIGRATIONS, latest_version
 
         versions = [int(m.version) for m in MIGRATIONS]
-        assert len(MIGRATIONS) == 5, f"迁移数量应为 5, 实际 {len(MIGRATIONS)}"
-        assert versions == [1, 2, 3, 4, 5], f"迁移版本必须连续 1,2,3,4,5, 实际 {versions}"
-        assert latest_version() == 5, f"latest_version 应为 5, 实际 {latest_version()}"
+        assert len(MIGRATIONS) == 6, f"迁移数量应为 6, 实际 {len(MIGRATIONS)}"
+        assert versions == [1, 2, 3, 4, 5, 6], (
+            f"迁移版本必须连续 1,2,3,4,5,6, 实际 {versions}"
+        )
+        assert latest_version() == 6, f"latest_version 应为 6, 实际 {latest_version()}"
 
     def test_the_repository_contract_is_stable(self) -> None:
         """仓储契约: Repositories 暴露的仓储数量与关键仓储必须稳定。
 
-        P1-5「去脆弱」: 用**内省**代替写死的文档关键字。release 1.0.1 的
-        ``Repositories`` 绑定 18 个仓储实例 (spec 早期写的 14 已过时 —— 经
-        实测 ``grep 'self.*= .*Repository('`` 得 18)。TASK-106 删除了
-        ``FlashcardRepository`` (m004 引入、m005 落库删除), 因此不再计入。
-        删除/改名一个仓储会让此门失败, 强制同步。
+        P1-5「去脆弱」: 用**内省**代替写死的文档关键字。``Repositories``
+        当前绑定 19 个仓储实例。TASK-106 删除了 ``FlashcardRepository``
+        (m004 引入、m005 落库删除); 日程功能新增 ``ScheduleEntryRepository``
+        (m006)。删除/改名一个仓储会让此门失败, 强制同步。
         """
         import tempfile
 
@@ -1392,18 +1394,17 @@ class TestVersionAndDocumentation:
         finally:
             db.close()
 
-        # release 1.0.1+TASK-106 契约: 18 个仓储 (OrganizationRepository 不继承 _TableBase,
-        # 故按"类名以 Repository 结尾"计数, 与 __init__ 里的 18 处绑定一致)。
-        # TASK-106 删除了 FlashcardRepository，因此不再计入。
-        assert len(repo_attrs) == 18, (
-            f"仓储数量应为 18, 实际 {len(repo_attrs)}: {sorted(repo_attrs)}"
+        # 当前契约: 19 个仓储 (OrganizationRepository 不继承 _TableBase,
+        # 故按"类名以 Repository 结尾"计数, 与 __init__ 里的绑定一一对应)。
+        assert len(repo_attrs) == 19, (
+            f"仓储数量应为 19, 实际 {len(repo_attrs)}: {sorted(repo_attrs)}"
         )
         required = {
             "courses", "sessions", "materials", "material_processing",
             "evidence", "knowledge", "relationships", "conflicts",
             "reviews", "organization", "students", "learning_events",
             "student_states", "exercises", "answers",
-            "evaluations", "study_plans", "learning_paths",
+            "evaluations", "study_plans", "learning_paths", "schedule",
         }
         missing = required - set(repo_attrs)
         assert not missing, f"缺少关键仓储: {sorted(missing)}"

@@ -2208,12 +2208,12 @@ to an HTTP caller.
 
 ### 16.6 Repositories
 
-`repositories/` holds `base.py` plus **13 concrete repository modules**
+`repositories/` holds `base.py` plus **14 concrete repository modules**
 (`course`, `session`, `material`, `evidence`, `knowledge`,
 `organization`, `review`, `student`, `learning_path`, `exercise`,
-`answer`, `evaluation`, `study_plan`). Each declares at least one
-`*Repository` class — asserted by test, so an empty stub file cannot be
-committed.
+`answer`, `evaluation`, `study_plan`, `schedule`). Each declares at least
+one `*Repository` class — asserted by test, so an empty stub file cannot
+be committed.
 
 `snapshot.py` provides the whole-store save/load helpers
 (`save_evidence_store` / `load_evidence_store`,
@@ -2227,12 +2227,17 @@ report what was persisted.
 `migrations/__init__.py` defines the `Migration` dataclass
 (`version`, `name`, `statements`, optional `hook`) and builds the chain
 via `_chain()`; `latest_version()` is the single source of truth for the
-current version. Two migrations exist:
+current version. Six migrations exist:
 
-- `m001_initial_schema.py` — the 27 tables listed in
-  `docs/data_model.md`.
+- `m001_initial_schema.py` — the initial tables listed in
+  `docs/data_model.md`;
 - `m002_knowledge_organization.py` — adds `database_meta`, alters
-  `material_processing`, adds `idx_kp_course_title`.
+  `material_processing`, adds `idx_kp_course_title`;
+- `m003_course_scoped_identity.py` — course-scoped identity tables;
+- `m004_flashcards.py` / `m005_drop_flashcards.py` — historical
+  flashcards add + removal (TASK-106);
+- `m006_schedule.py` — `schedule_entries` (user plans: class / study
+  time blocks), with `course_id` as a real foreign key.
 
 A migration runs inside a transaction, so a crash mid-migration rolls
 that migration back rather than leaving a half-applied schema — proven by

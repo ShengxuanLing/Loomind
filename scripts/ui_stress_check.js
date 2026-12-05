@@ -47,6 +47,7 @@ const WEB_FILES = [
   'views/knowledge-graph.js',
   'views/materials.js',
   'views/courses.js',
+  'views/schedule.js',
   'views/shared.js',
   'views/exercises.js',
   'views/mistakes.js',
@@ -54,6 +55,7 @@ const WEB_FILES = [
   // TASK-111 加了设置页, 这里漏了一次 —— 与 index.html 的清单对齐由
   // tests/test_web_source_manifest.py 机械守着 (它就是这么红起来的)。
   'views/settings.js',
+  'views/assistant.js',
 ];
 
 const WEB_SOURCES = WEB_FILES.map((rel) => ({

@@ -12,4 +12,10 @@ REM Local AI credentials (if present) are loaded by the Python startup chain.
 REM Keeping one loader makes start.bat, IDE/debug launch and --check agree on
 REM precedence: process environment > .env > scripts\ai-env.bat.
 "%PYTHON%" -m src.application.launcher start %*
-exit /b %errorlevel%
+set "RC=%errorlevel%"
+if not "%RC%"=="0" (
+  echo.
+  echo [启动失败] 详情见上方；窗口保留以便查看。
+  pause
+)
+exit /b %RC%
