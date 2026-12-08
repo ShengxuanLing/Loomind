@@ -9742,6 +9742,71 @@ README.md                 (+1/-1)
 
 - [x] 代码提交与 tag v1.3.3
 - [x] git push origin main --tags
-- [ ] GitHub Release 页面创建（附带 changelog）
+- [x] GitHub Release 页面创建（附带 changelog）
 - [ ] 本地真机 E2E 截图（可选）
 
+## 修复：1.3.3 Release 未发布，用户一直看到「已是最新版本」 — 2026-12-08
+
+**反馈**：国内用户截图显示客户端 v1.3.2，设置 → 系统 →「立即检查」返回「已是最新版本。」，
+没有看到任何新版本提示。
+
+**根因（实测，不是推断）**：`GET https://api.github.com/repos/ShengxuanLing/Loomind/releases/latest`
+返回 `v1.3.2`（2026-10-16 发布）；本地 `v1.3.3` 标签与 `APPLICATION_VERSION = 1.3.3` 早在
+2026-12-05 已提交，但 1.3.3 区块的「GitHub Release 页面创建」当时是未勾选状态。
+`check_for_update()` 比较的是 **GitHub 最新 release** 而不是 git tag —— 所以"已是最新版本"
+是当时事实的正确报告，缺的是发布动作本身。
+
+**顺带发现的升版遗漏**：上一轮只改了 3 个文件，`packaging/installer.iss`、
+`tests/test_release_gate.py`、`tests/test_tray.py`、`tests/test_production_gate.py` 仍钉在
+1.3.2；相关 4 个测试文件当时 **5 failed / 114 passed**。
+
+**修复内容**：
+- 同步上述 4 处版本字串；重写 `release-notes.md` 为 v1.3.3（含更新修复说明与校验值）；
+  `docs/installer-windows.md` 版本头 → 1.3.3；
+- 用**隔离** venv（Python 3.14 + PyInstaller 6.22.3 + `requirements.txt`）重打 onedir +
+  Setup.exe。第一次复用了共享环境，PyInstaller 把 torch / llvmlite / pyarrow 等无关包
+  `collect_all` 了进来（onedir 1.26 GB / 安装包 347 MB）；隔离重建后回到正常量级；
+- `gh release create v1.3.3 --notes-file release-notes.md dist/installer/Loomind-1.3.3-Setup.exe`
+  → https://github.com/ShengxuanLing/Loomind/releases/tag/v1.3.3
+
+**产物与校验**：
+- `dist/installer/Loomind-1.3.3-Setup.exe`：**116,458,506 字节（111.1 MB）**；
+  SHA-256 `3f970c14313dd12cb74d93c47baf140e0d7813c4ddc3f7b26fd8566dc915b408`；
+- 冻结 exe 探针 `verify-static` / `verify-ocr` 全 OK（OCR confidence 0.820281，文本逐字命中）；
+  PyInstaller 归档内 `APPLICATION_VERSION` 常量 = `1.3.3`；
+- 发布守卫 `test_packaging` + `test_release_gate` + `test_tray` + `test_user_settings`
+  **119 passed / 0 failed**；
+- 以真实 GitHub API 跑 `check_for_update("1.3.2")` → `latest=1.3.3`、
+  `update_available=True`；`check_for_update("1.3.3")` → `False`；
+  从 release 附件直链下载 116,458,506 字节，SHA-256 与本地产物一致。
+
+**遗留说明**：更新检查仍只走 `api.github.com`，没有代理 / 镜像回落；网络完全无法访问
+GitHub 的用户，手动检查会显示"检查失败"而非新版本提示。本次截图中检查成功返回了
+"已是最新版本"，说明该用户的网络可达 GitHub，因此发布 Release 即可解除其症状。
+
+
+## 重建：1.3.3 安装包替换为含最新界面改动的构建 — 2026-12-08
+
+**背景**：v1.3.3 Release 上的 `Loomind-1.3.3-Setup.exe`（116,454,739 字节 /
+SHA-256 `0131b786…a4bb`）是在日程页重排之前打的，装出来的界面仍是旧布局
+（侧栏只有图标、日程编辑器常驻展开）。
+
+**做法**：以当前工作区（含侧栏文字标签、日程顶部工具栏 + 周视图、折叠式编辑器、
+概览「当前课程 → 下一步」、助手当前课程切换）重新打包，产物替换 Release 附件。
+
+**打包环境**：`build/pack-clean` 隔离 venv（Python 3.14.5 + PyInstaller 6.22.3 +
+`requirements.txt`），**不带** `--system-site-packages`。中途用 `build/ui-fix/venv`
+（带 system-site-packages）试打过一次，PyInstaller 把系统里的 torch / pyarrow /
+pandas / matplotlib / tkinter 一并收了进去，安装包 345 MB；隔离环境重建后回到 111.1 MB。
+
+**产物与校验**：
+- `dist/installer/Loomind-1.3.3-Setup.exe`：**116,458,506 字节（111.1 MB）**；
+  SHA-256 `3f970c14313dd12cb74d93c47baf140e0d7813c4ddc3f7b26fd8566dc915b408`；
+- 产物内 `_internal/src/web/**` 与工作区 `src/web/**` 逐文件哈希一致（含
+  `views/schedule.js` 顶部工具栏与折叠编辑器）；
+- 冻结 exe 探针 `verify-static` / `verify-ocr` 均 OK（rapidocr-onnxruntime-1.2.3，
+  confidence 0.820281）；
+- 发布守卫 `test_schedule` / `test_release_gate` / `test_production_gate` / `test_tray` /
+  `test_packaging`：**178 passed / 1 failed**，失败项为仓库根目录遗留的 `fix_ex.py` /
+  `temp_appjs.py`（2026-10 的一次性脚本，与本次改动无关）；`scripts/ui_audit.js`
+  **815 checks OK**。

@@ -40,6 +40,8 @@ function assistantBoot() {
     const input = assistantInput();
     if (input) assistantSend(input.value);
   });
+  const course = document.getElementById('asst-course');
+  if (course) course.addEventListener('change', () => switchCourse(course.value));
   const mode = document.getElementById('asst-mode');
   if (mode) {
     mode.addEventListener('change', () => { ASSISTANT.mode = mode.value || 'confirm'; });
@@ -55,6 +57,8 @@ async function assistantLoadStatus() {
   } catch (err) {
     ASSISTANT.status = { enabled: false, reason: String((err && err.message) || err) };
   }
+  const configure = document.getElementById('asst-configure');
+  if (configure) configure.hidden = !!ASSISTANT.status.enabled;
   const el = document.getElementById('asst-status');
   if (el) {
     const s = ASSISTANT.status || {};
@@ -73,13 +77,32 @@ function assistantClick(ev) {
   if (action === 'toggle') { assistantToggle(!ASSISTANT.open); return; }
   if (action === 'close') { assistantToggle(false); return; }
   if (action === 'help') {
-    assistantPushSystem(t('asst.help'));
+    assistantToggle(false);
+    window.location.hash = '#/settings/assistant';
     return;
   }
   if (action === 'expand') {
     ASSISTANT.wide = !ASSISTANT.wide;
     const panel = assistantPanel();
     if (panel) panel.classList.toggle('asst-panel-wide', ASSISTANT.wide);
+    return;
+  }
+  if (action === 'view-schedule') {
+    scheduleDate = node.dataset.date;
+    scheduleWeek = false;
+    scheduleHighlight = node.dataset.entry;
+    assistantToggle(false);
+    if (window.location.hash === '#/schedule') void pageSchedule(true).then(() => {
+      document.getElementById('sched-' + scheduleHighlight)?.scrollIntoView({block: 'center'});
+    });
+    else window.location.hash = '#/schedule';
+    return;
+  }
+  if (action === 'draft') {
+    const input = assistantInput();
+    input.value = t('asst.draft');
+    input.focus();
+    input.setSelectionRange(input.value.indexOf('['), input.value.length);
     return;
   }
   if (action === 'prompt') {
@@ -100,7 +123,8 @@ function assistantToggle(open) {
   if (panel) panel.hidden = !ASSISTANT.open;
   if (launcher) launcher.setAttribute('aria-expanded', ASSISTANT.open ? 'true' : 'false');
   if (ASSISTANT.open) {
-    if (!ASSISTANT.status) void assistantLoadStatus();
+    assistantSyncCourse();
+    void assistantLoadStatus();
     const input = assistantInput();
     if (input) input.focus();
     assistantScroll();
@@ -112,14 +136,20 @@ function assistantScroll() {
   if (list) list.scrollTop = list.scrollHeight;
 }
 
+function assistantSyncCourse() {
+  const selector = document.getElementById('asst-course');
+  if (selector) selector.innerHTML = '<option value="" disabled' + (!state.courseId ? ' selected' : '') +
+    '>—</option>' + scheduleCourseOptions(state.courseId);
+}
+
 function assistantRenderQuick() {
   const host = document.getElementById('asst-quick');
   if (!host) return;
   const key = ASSISTANT.quickRendered = ASST_QUICK.join('|') + '|' + state.lang;
   if (host.dataset && host.dataset.rendered === key) return;
   host.innerHTML = ASST_QUICK.map((label) =>
-    '<button type="button" class="asst-quick-btn" data-asst="prompt" ' +
-    'data-asst-prompt="' + esc(t(label)) + '">' + esc(t(label)) + '</button>'
+    '<button type="button" class="asst-quick-btn" data-asst="' + (label === 'asst.quick.schedule' ? 'draft' : 'prompt') + '" ' +
+    'data-asst-prompt="' + esc(t(label)) + '">' + esc(t(label === 'asst.quick.schedule' ? 'asst.plan' : label)) + '</button>'
   ).join('');
   if (host.dataset) host.dataset.rendered = key;
 }
@@ -195,6 +225,7 @@ async function assistantResolve(token, approve) {
       for (const pending of (msg.pending || [])) {
         if (pending.token === token) {
           pending.status = data.status;
+          if (pending.schedule && data.result?.entry_id) pending.entry = data.result;
           pending.error = data.error || '';
         }
       }
@@ -206,9 +237,9 @@ async function assistantResolve(token, approve) {
     // 助手刚写入的若是日程, 而用户正停在日程页 —— 不重绘的话他看到的还是
     // 写之前那一屏 (会以为没成功)。只针对日程: 别的页面有各自的刷新路径,
     // 在这里统一 route() 会把用户正在填的表单冲掉。
-    if (data.status === 'executed' &&
-        String(window.location.hash || '').indexOf('#/schedule') === 0) {
-      await route();
+    if (data.status === 'executed' && ['create_schedule_entry', 'update_schedule_entry', 'delete_schedule_entry'].includes(data.action) &&
+        window.location.hash === '#/schedule') {
+      await pageSchedule(true);
     }
   } catch (err) {
     toast(t('asst.toast.failed'), 'bad');
@@ -224,22 +255,28 @@ function assistantPushSystem(text) {
 function assistantPendingHTML(item) {
   const token = esc(String(item.token || ''));
   const summary = esc(String(item.summary || item.action || ''));
+  const plan = item.schedule;
+  const detail = plan ? '<strong title="' + esc(plan.date) + '">' + esc(sessionDayLabel(plan.date)) + ' ' +
+    esc([plan.start, plan.end].filter(Boolean).join('–')) + '</strong><div>' + esc(plan.title) +
+    '</div><div>' + esc(courseLabel(plan.course_id)) + ' · ' + esc(scheduleKindLabel(plan.kind)) +
+    '</div><div>' + esc(plan.notes || '') + '</div>' : '<code class="asst-pending-code">' + summary + '</code>';
   const why = item.why ? '<p class="asst-pending-why">' + esc(String(item.why)) + '</p>' : '';
   let tail;
-  if (item.status === 'executed') tail = '<p class="asst-pending-done">' + esc(t('asst.done.executed')) + '</p>';
+  if (item.status === 'executed') tail = '<p class="asst-pending-done">' + esc(t('asst.done.executed')) + '</p>' +
+    (item.entry ? '<button data-asst="view-schedule" data-date="' + esc(item.entry.date) + '" data-entry="' + esc(item.entry.entry_id) + '">' + esc(t('asst.viewSchedule')) + '</button>' : '');
   else if (item.status === 'rejected') tail = '<p class="asst-pending-done">' + esc(t('asst.done.rejected')) + '</p>';
   else if (item.status === 'failed') {
     tail = '<p class="asst-pending-done asst-pending-error">' + esc(t('asst.done.failed')) +
       ' ' + esc(String(item.error || '')) + '</p>';
   } else {
     tail = '<div class="asst-pending-actions">' +
-      '<button type="button" class="asst-confirm-btn" data-asst="confirm">' + esc(t('asst.confirm')) + '</button>' +
+      '<button type="button" class="asst-confirm-btn" data-asst="confirm">' + esc(t(plan ? 'schedule.create' : 'asst.confirm')) + '</button>' +
       '<button type="button" class="asst-cancel-btn" data-asst="cancel">' + esc(t('asst.cancel')) + '</button>' +
       '</div>';
   }
   return '<div class="asst-pending" data-token="' + token + '">' +
     '<span class="asst-pending-label">' + esc(t('asst.pending.title')) + '</span>' +
-    '<code class="asst-pending-code">' + summary + '</code>' + why + tail + '</div>';
+    detail + why + tail + '</div>';
 }
 
 function assistantMessageHTML(msg) {

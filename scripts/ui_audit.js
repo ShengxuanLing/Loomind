@@ -3857,7 +3857,8 @@ async function audit() {
     check('empty schedule still shows today with an actionable hint',
       (emptyOut.includes('sched-day-today') || emptyOut.includes('schedule.emptyToday')) &&
       emptyOut.includes('class="empty"') &&
-      emptyOut.includes('id="schedule-form"'));
+      emptyOut.includes('id="schedule-form"') &&
+      emptyOut.includes('data-action="schedule-add"') && !emptyOut.includes('href="#sched-form-anchor"'));
 
     // es / ca: 日程页的每一条可见文案都必须来自 I18N (夹具全 ASCII)。
     for (const lang of ['es', 'ca']) {

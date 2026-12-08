@@ -55,51 +55,51 @@
       <a href="#/" class="rail-link" data-i18n-title="nav.overview">
         <svg class="rail-icon" viewBox="0 0 24 24" aria-hidden="true">
           <path d="M3 11.2 12 3.5l9 7.7"/><path d="M5.5 9.6V20h13V9.6"/>
-        </svg>
+        </svg><span class="rail-label" data-i18n="nav.overview"></span>
       </a>
       <a href="#/today" class="rail-link" data-i18n-title="nav.today">
         <svg class="rail-icon" viewBox="0 0 24 24" aria-hidden="true">
           <rect x="3.5" y="5" width="17" height="15.5" rx="2"/>
           <path d="M3.5 9.5h17M8 3v4M16 3v4"/>
-        </svg>
+        </svg><span class="rail-label" data-i18n="nav.today"></span>
       </a>
       <a href="#/schedule" class="rail-link" data-i18n-title="nav.schedule">
         <!-- 日程: 时钟 (today 是日历, 两者图标刻意不同) + 右侧议程横线 -->
         <svg class="rail-icon" viewBox="0 0 24 24" aria-hidden="true">
           <circle cx="8.5" cy="8.5" r="5"/><path d="M8.5 5.6v3.2l2.2 1.3"/>
           <path d="M14 12h6M14 15.2h6M14 18.4h4"/>
-        </svg>
+        </svg><span class="rail-label" data-i18n="nav.schedule"></span>
       </a>
       <a href="#/reviews" class="rail-link" data-i18n-title="nav.reviews">
         <svg class="rail-icon" viewBox="0 0 24 24" aria-hidden="true">
           <rect x="5" y="4.5" width="14" height="16" rx="2"/>
           <path d="M9 4.5V3h6v1.5"/><path d="M9 13.2l2.2 2.2 4-4.4"/>
-        </svg>
+        </svg><span class="rail-label" data-i18n="nav.reviews"></span>
       </a>
       <a href="#/courses" class="rail-link" data-i18n-title="nav.myCourses">
         <svg class="rail-icon" viewBox="0 0 24 24" aria-hidden="true">
           <path d="M3.5 7a1.5 1.5 0 0 1 1.5-1.5h4l2 2.5h8A1.5 1.5 0 0 1 20.5 9.5V18a1.5 1.5 0 0 1-1.5 1.5H5A1.5 1.5 0 0 1 3.5 18V7z"/>
-        </svg>
+        </svg><span class="rail-label" data-i18n="nav.myCourses"></span>
       </a>
       <a href="#/materials" class="rail-link" data-i18n-title="nav.materials">
         <svg class="rail-icon" viewBox="0 0 24 24" aria-hidden="true">
           <path d="M7 3.5h7l4.5 4.5V20a1 1 0 0 1-1 1H7a1 1 0 0 1-1-1V4.5a1 1 0 0 1 1-1z"/>
           <path d="M13.5 3.5V8H18"/><path d="M9.5 12.5h6M9.5 16h6"/>
-        </svg>
+        </svg><span class="rail-label" data-i18n="nav.materials"></span>
       </a>
       <a href="#/knowledge" class="rail-link" data-i18n-title="nav.knowledge">
         <svg class="rail-icon" viewBox="0 0 24 24" aria-hidden="true">
           <circle cx="12" cy="5" r="2.2"/><circle cx="5.5" cy="18" r="2.2"/>
           <circle cx="18.5" cy="18" r="2.2"/>
           <path d="M10.6 6.8 6.9 15.9M13.4 6.8l3.7 9.1M7.7 18h8.6"/>
-        </svg>
+        </svg><span class="rail-label" data-i18n="nav.knowledge"></span>
       </a>
       <span class="rail-sep" aria-hidden="true"></span>
       <a href="#/settings" class="rail-link" data-i18n-title="nav.settings">
         <!-- 设置齿轮：带齿外轮廓 + 中心孔，与图2风格一致 -->
         <svg class="rail-icon" viewBox="0 0 24 24" aria-hidden="true">
           <path d="M19.2 10.27 L22.26 10.28 L22.26 13.72 L19.2 13.73 L18.31 15.87 L20.47 18.04 L18.04 20.47 L15.87 18.31 L13.73 19.2 L13.72 22.26 L10.28 22.26 L10.27 19.2 L8.13 18.31 L5.96 20.47 L3.53 18.04 L5.69 15.87 L4.8 13.73 L1.74 13.72 L1.74 10.28 L4.8 10.27 L5.69 8.13 L3.53 5.96 L5.96 3.53 L8.13 5.69 L10.27 4.8 L10.28 1.74 L13.72 1.74 L13.73 4.8 L15.87 5.69 L18.04 3.53 L20.47 5.96 L18.31 8.13 Z M15.0 12.0 a3.0 3.0 0 1 0 -6.0 0 a3.0 3.0 0 1 0 6.0 0"/>
-        </svg>
+        </svg><span class="rail-label" data-i18n="nav.settings"></span>
       </a>
       <span class="rail-sep" aria-hidden="true"></span>
       <!-- 四个暂不开发的入口: 无 href 的 <span>, 不可点击、不进 active。 -->
@@ -129,6 +129,7 @@
       <!-- 侧栏头部 (Freebuff 式): 课程搜索 + 新建课程。搜索是纯前端过滤
            (不发请求), 输入即筛 #course-list, 由 app.js 的 applyCourseFilter()
            实现; 静态 HTML 保证它在 loadSidebar() 每次重绘后依然存在。 -->
+      <label class="compact-course"><span data-i18n="nav.myCourses">课程</span> <select id="compact-course"></select></label>
       <div class="sidebar-head">
         <label class="sidebar-search">
           <svg viewBox="0 0 24 24" aria-hidden="true">
@@ -194,8 +195,10 @@
       </div>
     </header>
 
+    <button hidden id="asst-configure" data-asst="help" data-i18n="asst.configure">配置助手</button>
     <div id="asst-messages" class="asst-messages" role="log" aria-live="polite" aria-relevant="additions"></div>
 
+    <label class="asst-course"><span data-i18n="mc.current">当前课程</span> <select id="asst-course"></select></label>
     <form id="asst-form" class="asst-compose">
       <div id="asst-quick" class="asst-quick" aria-label="快捷提问"></div>
       <div class="asst-input-row">

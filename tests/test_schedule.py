@@ -358,6 +358,7 @@ class TestAssistant:
                         "args": {
                             "course_id": course["course_id"],
                             "title": "Repaso integrales",
+                            "notes": "Tema 2",
                             "date": "2026-10-22",
                             "start": "19:00",
                             "end": "20:30",
@@ -373,6 +374,7 @@ class TestAssistant:
         result = service.chat("Mañana repaso integrales de 19 a 20:30")
         assert ws.list_schedule() == [], "写动作在确认前不能落库"
         assert len(result["pending"]) == 1
+        assert result["pending"][0]["schedule"] == json.loads(reply)["actions"][0]["args"]
         token = result["pending"][0]["token"]
 
         confirmed = service.confirm(token, True)

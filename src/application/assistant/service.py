@@ -249,6 +249,7 @@ class AssistantService:
             "token": token,
             "action": action["action"],
             "why": action.get("why", ""),
+            **({"schedule": dict(action.get("args") or {})} if action["action"] == "create_schedule_entry" else {}),
             "summary": self._summary(str(action["action"]), action.get("args") or {}),
         }
 

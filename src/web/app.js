@@ -1042,6 +1042,9 @@ function courseListHtml(courses) {
  * 而贸然重绘反而会把错误提示覆盖成空列表。
  */
 function syncCourseChrome() {
+  if (typeof assistantSyncCourse === 'function') assistantSyncCourse();
+  const compact = document.getElementById('compact-course');
+  if (compact) compact.innerHTML = scheduleCourseOptions(state.courseId);
   if (!__courseCache.length) return;
   const list = document.getElementById('course-list');
   if (list) list.innerHTML = courseListHtml(__courseCache);
@@ -1467,6 +1470,8 @@ document.addEventListener('click', (event) => {
   else if (action === 'session-month') actionSessionMonth(courseId, target.getAttribute('data-month'));
   // 日程 (Schedule): 编辑 / 标记完成 / 删除。编辑不写库, 只是把值填回表单;
   // 只有表单提交 (POST/PATCH) 和这两个写入动作才发请求。
+  else if (action === 'schedule-add') scheduleOpenForm();
+  else if (action === 'schedule-today' || action === 'schedule-week') scheduleBrowse(scheduleLocalDate(0), action === 'schedule-week');
   else if (action === 'schedule-edit') actionScheduleEdit(target.getAttribute('data-entry'));
   else if (action === 'schedule-cancel') actionScheduleCancel();
   else if (action === 'schedule-toggle') actionScheduleToggle(target.getAttribute('data-entry'), target.getAttribute('data-status'));
@@ -1689,6 +1694,8 @@ window.addEventListener('DOMContentLoaded', () => {
   // 侧栏课程搜索: 静态元素只接一次线 (loadSidebar 每次重绘的是 #course-list,
   // 不会重建这个输入框)。空输入 = 清空过滤, 由 applyCourseFilter 统一处理。
   const filter = document.getElementById('course-filter');
+  const compact = document.getElementById('compact-course');
+  if (compact) compact.addEventListener('change', () => switchCourse(compact.value));
   if (filter) filter.addEventListener('input', () => { applyCourseFilter(); });
   // 刷新前仍在跑的任务接回坞里 (P3-2)。**不 await** —— 它是一次额外的
   // 网络往返, 不能挡在首屏渲染前面; 坞是挂在 #view 之外的, 晚一点出现不影响

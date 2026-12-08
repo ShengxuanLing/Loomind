@@ -7,13 +7,17 @@
  *
  * 数据口径:
  *   - 一条日程必须挂在一门课程上 (全项目的数据都以课程为作用域);
- *   - 页面默认展示「过去 7 天 → 未来 30 天」, 不把整学期的条目一次铺开;
+ *   - 默认展示今天起七天，折叠过去七天, 不把整学期的条目一次铺开;
  *   - 日期区间只是**浏览窗口**, 不是数据的生命周期 —— 换窗口只是重取一次。
  */
 'use strict';
 
 /** 正在编辑的日程 ID (null = 新增)。只活在内存里:
  *  编辑不是一种跨会话偏好, 刷新后回到“新增”最可预期。 */
+let scheduleRequest = 0;
+let scheduleDate = '';
+let scheduleWeek = true;
+let scheduleHighlight = '';
 let __scheduleEditingId = null;
 
 // ---------------------------------------------------------------- 日期工具
@@ -120,9 +124,8 @@ function scheduleForm(entries, today) {
   const courseId = (editing && editing.course_id) || state.courseId ||
     ((__courseCache[0] || {}).course_id || '');
   const value = (key, fallback) => esc((editing && editing[key]) || fallback || '');
-  return '<div id="sched-form-anchor"></div><div class="card sched-form-card">' +
-    '<div class="card-head"><h2>' + esc(editing ? t('schedule.editTitle') : t('schedule.addTitle')) + '</h2>' +
-    '<span class="tiny muted">' + esc(t('schedule.formHint')) + '</span></div>' +
+  return '<details id="sched-editor" class="card sched-form-card"' + (editing ? ' open' : '') + '><summary>＋ ' + esc(editing ? t('schedule.editTitle') : t('schedule.addTitle')) + '</summary>' +
+    '<p class="tiny muted">' + esc(t('schedule.formHint')) + '</p>' +
     '<form id="schedule-form" class="sched-form" data-entry-id="' +
       esc(editing ? editing.entry_id : '') + '">' +
     '<div class="sched-form-grid">' +
@@ -144,8 +147,8 @@ function scheduleForm(entries, today) {
     '<label class="field"><span>' + esc(t('schedule.field.end')) + '</span>' +
       '<input type="time" name="end" value="' + value('end') + '"></label>' +
     '</div>' +
-    '<label class="field"><span>' + esc(t('schedule.field.notes')) + '</span>' +
-      '<textarea name="notes" rows="2" maxlength="2000">' + value('notes') + '</textarea></label>' +
+    '<details' + (editing && editing.notes ? ' open' : '') + '><summary>' + esc(t('schedule.field.notes')) + '</summary><label class="field"><span>' + esc(t('schedule.field.notes')) + '</span>' +
+      '<textarea name="notes" rows="2" maxlength="2000">' + value('notes') + '</textarea></label></details>' +
     '<div class="sched-form-actions">' +
       '<button type="submit" class="primary">' +
         esc(editing ? t('schedule.save') : t('schedule.create')) + '</button>' +
@@ -153,7 +156,7 @@ function scheduleForm(entries, today) {
         ? '<button type="button" class="small" data-action="schedule-cancel">' +
           esc(t('schedule.cancelEdit')) + '</button>'
         : '') +
-    '</div></form></div>';
+    '</div></form></details>';
 }
 
 function scheduleItem(entry, today) {
@@ -173,7 +176,7 @@ function scheduleItem(entry, today) {
   const toggleLabel = entry.status === 'done'
     ? t('schedule.reopen') : t('schedule.complete');
   const toggleStatus = entry.status === 'done' ? 'planned' : 'done';
-  return '<article class="sched-item" data-status="' + esc(entry.status) + '"' +
+  return '<article id="sched-' + esc(entry.entry_id) + '" class="sched-item' + (entry.entry_id === scheduleHighlight ? ' sched-highlight' : '') + '" data-status="' + esc(entry.status) + '"' +
     (overdue ? ' data-overdue="true"' : '') + '>' +
     '<div class="sched-time">' + time + duration + '</div>' +
     '<div class="sched-main">' +
@@ -209,12 +212,15 @@ function scheduleDaySection(group, today) {
 
 // ---------------------------------------------------------------- 页面
 
-async function pageSchedule() {
+async function pageSchedule(listOnly = false) {
+  const request = ++scheduleRequest;
   markActiveNav('#/schedule');
   const today = scheduleLocalDate(0);
-  const from = scheduleAddDays(today, -7);
-  const to = scheduleAddDays(today, 30);
+  const anchor = scheduleDate || today;
+  const from = scheduleWeek ? scheduleAddDays(anchor, -7) : anchor;
+  const to = scheduleWeek ? scheduleAddDays(anchor, 6) : anchor;
   const data = await api('/schedule', { query: { from: from, to: to } });
+  if (request !== scheduleRequest) return;
   const entries = data.entries || [];
   const serverToday = data.today || today;
 
@@ -229,46 +235,41 @@ async function pageSchedule() {
 
   const counts = scheduleCounts(entries, serverToday);
   const groups = scheduleGroups(entries);
-  // 今天的组如果不存在, 也要在页面上给出“今天没有安排” —— 否则用户会以为
-  // 页面只显示“有数据的日子”, 而不是“这段时间的日程”。
-  if (!groups.some((g) => g.date === serverToday)) {
-    groups.push({ date: serverToday, items: [] });
-    groups.sort((a, b) => (a.date < b.date ? -1 : (a.date > b.date ? 1 : 0)));
+  const displayed = scheduleDate || serverToday;
+  const upcoming = groups.filter(g => g.date >= displayed);
+  const history = groups.filter(g => g.date < displayed);
+  if (!upcoming.some(g => g.date === displayed)) upcoming.unshift({ date: displayed, items: [] });
+  const renderDay = g => g.items.length ? scheduleDaySection(g, serverToday) :
+    '<section class="sched-day' + (g.date === serverToday ? ' sched-day-today' : '') + '"><h2>' + esc(scheduleDayLabel(g.date, serverToday)) + '</h2><p class="empty">' +
+    esc(t(g.date === serverToday ? 'schedule.emptyToday' : 'schedule.empty')) +
+    ' <button data-action="schedule-add">' + esc(t('schedule.goToAddForm')) + '</button></p></section>';
+  const list = upcoming.map(renderDay).join('') +
+    (history.length ? '<details><summary>' + esc(t('schedule.history')) + '</summary>' +
+      history.map(renderDay).join('') + '</details>' : '') +
+    '<details><summary>' + esc(t('schedule.overview')) + '</summary><div class="sched-summary">' +
+    (scheduleWeek ? scheduleMetric(t('schedule.todayLabel'), counts.today) + scheduleMetric(t('schedule.weekLabel'), counts.week) : '') +
+    scheduleMetric(t('schedule.plannedLabel'), counts.planned) + scheduleMetric(t('schedule.doneLabel'), counts.done) +
+    '</div></details>';
+  if (listOnly) {
+    const host = document.getElementById('sched-list');
+    if (host) host.innerHTML = list;
+    const picker = document.getElementById('sched-date');
+    if (picker) picker.value = anchor;
+    return;
   }
-
-  setView(
-    '<div class="page-head"><h1>' + esc(t('schedule.title')) + '</h1>' +
-    '<p class="subtitle">' + esc(t('schedule.subtitle')) + '</p></div>' +
-
-    '<div class="card"><div class="card-head"><h2>' + esc(t('schedule.overview')) + '</h2>' +
-      '<span class="tiny muted">' + esc(t('schedule.range', { from: from, to: to })) + '</span></div>' +
-      '<div class="sched-summary">' +
-        scheduleMetric(t('schedule.todayLabel'), counts.today) +
-        scheduleMetric(t('schedule.weekLabel'), counts.week) +
-        scheduleMetric(t('schedule.plannedLabel'), counts.planned) +
-        scheduleMetric(t('schedule.doneLabel'), counts.done) +
-      '</div></div>' +
-
-    scheduleForm(entries, serverToday) +
-
-    (groups.length
-      ? groups.map((group) => (group.items.length
-          ? scheduleDaySection(group, serverToday)
-          : '<section class="sched-day' + (group.date === serverToday ? ' sched-day-today' : '') + '" data-date="' + esc(group.date) + '">' +
-            '<header class="sched-day-head"><h2>' + esc(scheduleDayLabel(group.date, serverToday)) +
-            '</h2><span class="tiny muted">' + esc(group.date) + '</span></header>' +
-            // 今天的组用引导性文案，其他日期用通用文案。
-            (group.date === serverToday
-              ? '<div class="empty">' + esc(t('schedule.emptyToday')) +
-                '</div>' +
-                '<p class="small muted">' + esc(t('schedule.addTodayHint')) + ' '
-                  + '<a href="#sched-form-anchor">' + esc(t('schedule.goToAddForm')) + '</a></p>'
-              : emptyState(t('schedule.empty')) +
-                '<p class="small muted">' + esc(t('schedule.emptyHint')) + '</p>') +
-            '</section>'
-        )).join('')
-      : '<div class="card">' + emptyState(t('schedule.empty')) + '</div>')
-  );
+  setView('<div class="page-head"><h1>' + esc(t('schedule.title')) + '</h1></div>' +
+    '<div class="sched-toolbar"><button data-action="schedule-today">' + esc(t('schedule.today')) +
+    '</button><button data-action="schedule-week">' + esc(t('schedule.weekLabel')) +
+    '</button><label>' + esc(t('schedule.field.date')) + ' <input id="sched-date" type="date" value="' +
+    esc(anchor) + '"></label><button class="primary" data-action="schedule-add">＋ ' +
+    esc(t('schedule.addTitle')) + '</button></div><div id="sched-list">' + list + '</div>' +
+    scheduleForm(entries, anchor));
+  const picker = document.getElementById('sched-date');
+  if (picker && picker.addEventListener) picker.addEventListener('change', () => {
+    if (picker.value) scheduleBrowse(picker.value, false);
+  });
+  const marked = document.getElementById('sched-' + scheduleHighlight);
+  if (scheduleHighlight && marked && marked.scrollIntoView) marked.scrollIntoView({block: 'center'});
   wireScheduleForm();
 }
 
@@ -308,8 +309,12 @@ function wireScheduleForm() {
     const button = form.querySelector('button[type="submit"]');
     if (button) button.disabled = true;
     try {
-      if (entryId) await api('/schedule/' + encodeURIComponent(entryId), { method: 'PATCH', body: body });
-      else await api('/schedule', { method: 'POST', body: body });
+      const saved = entryId
+        ? await api('/schedule/' + encodeURIComponent(entryId), { method: 'PATCH', body: body })
+        : await api('/schedule', { method: 'POST', body: body });
+      scheduleDate = date;
+      scheduleWeek = false;
+      scheduleHighlight = saved.entry_id;
       if (entryId) toast(t('schedule.updated'), 'ok');
       else toast(t('schedule.created'), 'ok');
       __scheduleEditingId = null;
@@ -326,7 +331,7 @@ function wireScheduleForm() {
 
 function actionScheduleEdit(entryId) {
   __scheduleEditingId = entryId || null;
-  return pageSchedule();
+  return pageSchedule().then(() => document.querySelector('#schedule-form [name="title"]')?.focus());
 }
 
 function actionScheduleCancel() {
@@ -360,4 +365,20 @@ async function actionScheduleDelete(entryId) {
   } catch (err) {
     toast(t('schedule.saveFailed') + ' [' + err.code + '] ' + err.message, 'bad');
   }
+}
+
+function scheduleBrowse(date, week) {
+  scheduleDate = date;
+  scheduleWeek = week;
+  scheduleHighlight = '';
+  __scheduleEditingId = null;
+  return pageSchedule();
+}
+
+async function scheduleOpenForm() {
+  if (__scheduleEditingId) await actionScheduleCancel();
+  const editor = document.getElementById('sched-editor');
+  if (!editor) return;
+  editor.open = true;
+  editor.querySelector('[name="title"]').focus();
 }

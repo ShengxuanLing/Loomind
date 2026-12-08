@@ -2051,3 +2051,33 @@ details > summary { cursor: pointer; color: var(--text-muted); margin: 6px 0; }
     min-width: 60px; /* 西语/加泰语完整文案需要 */
   }
 }
+
+.rail .nav-disabled, .rail-sep:has(+ .nav-disabled), .rail-label { display: none; }
+@media (min-width: 901px) {
+  .shell { --rail-w: 9rem; }
+  .rail-link { width: 100%; justify-content: flex-start; gap: .5rem; padding-inline: .5rem; }
+  .rail-label { display: inline; }
+}
+.sidebar-new, .sidebar-new:hover { background: var(--surface-2); color: var(--text); }
+.sched-toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem; margin-bottom: 1rem; }
+.sched-toolbar .primary { margin-inline-start: auto; }
+.sched-form-grid .field:first-child { grid-column: 1 / -1; }
+.sched-form-grid .field:nth-child(3) { grid-column: span 2; }
+@media (max-width: 640px) { .sched-form-grid .field:nth-child(3) { grid-column: auto; } }
+.sched-form input, .sched-form select, .sched-form textarea {
+  box-sizing: border-box; width: 100%; min-width: 0; min-height: 2.6rem; padding: .5rem .65rem;
+  background: var(--surface-2); color: var(--text); border: 1px solid var(--border); border-radius: var(--radius-sm);
+}
+.sched-form :is(input, select, textarea):focus-visible { outline: 2px solid var(--accent); }
+.sched-highlight { outline: 2px solid var(--accent); }
+.asst-course { padding-inline: 1rem; }
+.asst-course select { max-width: 100%; }
+
+.compact-course { display: none; }
+@media (max-width: 900px) {
+  .compact-course { display: block; }
+  .compact-course select { max-width: 100%; }
+  .sidebar .sidebar-head, .sidebar .course-list, .sidebar .sidebar-note { display: none; }
+  .rail { grid-row: 1 / span 2; }
+  .view { grid-column: 2; }
+}

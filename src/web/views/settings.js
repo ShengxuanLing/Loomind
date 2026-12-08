@@ -380,6 +380,7 @@ function wireAssistantSettings() {
       api('/assistant/config', { method: 'PATCH', body: { enabled: value } })
         .then((updated) => {
           __settingsSnap = updated;
+          void assistantLoadStatus();
           toast(t('settings.assistant.saved'));
           route();
         })
@@ -396,6 +397,7 @@ function wireAssistantSettings() {
       save.disabled = true;
       api('/assistant/config', { method: 'PATCH', body: assistantFormPatch() })
         .then(() => {
+          void assistantLoadStatus();
           toast(t('settings.assistant.saved'));
           route();
         })
@@ -415,6 +417,7 @@ function wireAssistantSettings() {
       api('/assistant/config', { method: 'PATCH', body: assistantFormPatch() })
         .then(() => api('/assistant/test', { method: 'POST' }))
         .then((result) => {
+          void assistantLoadStatus();
           test.disabled = false;
           const key = result && result.reason_code
             ? assistantReasonKey(result.reason_code) : '';
@@ -427,6 +430,7 @@ function wireAssistantSettings() {
             !(result && result.ok));
         })
         .catch((err) => {
+          void assistantLoadStatus();
           test.disabled = false;
           assistantTestResult(
             t('settings.assistant.testFail', { e: (err && err.message) || err }), true);
@@ -440,6 +444,7 @@ function wireAssistantSettings() {
       clear.disabled = true;
       api('/assistant/config', { method: 'PATCH', body: { clear_api_key: true } })
         .then(() => {
+          void assistantLoadStatus();
           toast(t('settings.assistant.keyCleared'));
           route();
         })

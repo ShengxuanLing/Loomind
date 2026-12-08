@@ -133,6 +133,9 @@ async function loadGlobalDashboard() {
   });
   const agg = aggregateDashboardData(data);
   const counts = agg.totals.counts;
+  const current = agg.rows.find(row => row.course_id === state.courseId);
+  const next = current && current.counts && (current.counts.knowledge_points ?
+    ['#/knowledge', 'ov.viewKnowledge'] : ['#/materials', current.counts.materials ? 'nav.materials' : 'ov.firstMaterial']);
 
   setView(
     '<div class="page-head"><h1>' + t('概览') + '</h1>' +
@@ -140,6 +143,8 @@ async function loadGlobalDashboard() {
     esc(agg.courseCount) + ' ' + esc(t('ov.coursesUnit')) + '</p>' +
     '</div>' +
 
+    (next ? '<p class="card"><strong>' + esc(current.name) + '</strong> · <a href="' + next[0] +
+      '">' + esc(t(next[1])) + ' →</a></p>' : '') +
     '<div class="grid grid-4" style="margin-bottom:16px">' +
     OV_STAT_KEYS.map((entry) =>
       ovStat(t('mc.count.' + entry[0]), fmtNumber(counts[entry[0]] || 0))).join('') +
