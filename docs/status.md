@@ -9838,3 +9838,9 @@ Loomind 不读取、不复制、不落盘 dsh 账号凭证。
       等无关依赖收进包里，膨胀到 345 MB，已废弃重做）
 - [x] 代码提交、tag v1.3.4 与 GitHub Release 见下方发布回执
 
+
+**发布回执（1.3.4）**：提交 `863f7da`，标签 `v1.3.4` 已推送 `origin/main`；
+GitHub Release https://github.com/ShengxuanLing/Loomind/releases/tag/v1.3.4 ，
+附件 `Loomind-1.3.4-Setup.exe`（116,499,849 字节）；
+冻结包自检 `Loomind.exe verify-static` OK，PYZ 内确认存在
+`src.application.assistant.dsh`。
