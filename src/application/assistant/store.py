@@ -11,7 +11,9 @@
 字段语义（``None`` = 从未设置 = 跟随环境默认）：
 
 - ``enabled``: 助手开关；
-- ``base_url`` / ``model`` / ``timeout_seconds`` / ``json_mode``: 连接参数；
+- ``mode``: 连接方式 ``api`` / ``dsh``（``dsh`` = 本机 DeepSeek Harness 账号额度）；
+- ``base_url`` / ``model`` / ``timeout_seconds`` / ``json_mode``: ``api`` 连接参数；
+- ``dsh_model`` / ``dsh_command``: ``dsh`` 模式的模型别名与可选可执行文件路径；
 - ``api_key_sealed`` + ``api_key_scheme``: 经 ``secret_store`` 保护的密钥，
   明文**从不**落盘、从不回传前端。
 """
@@ -23,7 +25,7 @@ import os
 from dataclasses import dataclass, replace
 from typing import Any, Mapping, Optional
 
-from src.application.assistant.config import validate_base_url
+from src.application.assistant.config import normalize_mode, validate_base_url
 from src.application.assistant.secret_store import SecretProtector, default_protector
 from src.application.data_dirs import atomic_write_bytes
 from src.application.errors import ConfigurationError
@@ -93,6 +95,9 @@ class AssistantSettings:
     model: str = ""
     timeout_seconds: Optional[int] = None
     json_mode: Optional[bool] = None
+    mode: str = ""
+    dsh_model: str = ""
+    dsh_command: str = ""
     api_key_sealed: str = ""
     api_key_scheme: str = ""
 
@@ -107,6 +112,9 @@ class AssistantSettings:
             "model": self.model,
             "timeout_seconds": self.timeout_seconds,
             "json_mode": self.json_mode,
+            "mode": self.mode,
+            "dsh_model": self.dsh_model,
+            "dsh_command": self.dsh_command,
             "api_key": key_block,
         }
 
@@ -129,6 +137,17 @@ class AssistantSettings:
             )
         if "json_mode" in data:
             values["json_mode"] = _optional_bool(data["json_mode"], "json_mode")
+        if "mode" in data:
+            values["mode"] = _text(data["mode"], "mode", maximum=20).lower()
+            if values["mode"]:
+                try:
+                    normalize_mode(values["mode"])
+                except ConfigurationError as exc:
+                    raise ValueError(str(exc)) from exc
+        if "dsh_model" in data:
+            values["dsh_model"] = _text(data["dsh_model"], "dsh_model", maximum=200)
+        if "dsh_command" in data:
+            values["dsh_command"] = _text(data["dsh_command"], "dsh_command", maximum=1000)
         key_block = data.get("api_key")
         if isinstance(key_block, Mapping):
             value = key_block.get("value")
@@ -197,6 +216,23 @@ class AssistantSettingsStore:
         if "json_mode" in patch:
             merged = replace(
                 merged, json_mode=_optional_bool(patch["json_mode"], "json_mode")
+            )
+        if "mode" in patch:
+            raw_mode = _text(patch["mode"], "mode", maximum=20).lower()
+            if raw_mode:
+                try:
+                    normalize_mode(raw_mode)
+                except ConfigurationError as exc:
+                    raise ValueError(str(exc)) from exc
+            merged = replace(merged, mode=raw_mode)
+        if "dsh_model" in patch:
+            merged = replace(
+                merged, dsh_model=_text(patch["dsh_model"], "dsh_model", maximum=200)
+            )
+        if "dsh_command" in patch:
+            merged = replace(
+                merged,
+                dsh_command=_text(patch["dsh_command"], "dsh_command", maximum=1000),
             )
         if patch.get("clear_api_key"):
             merged = replace(merged, api_key_sealed="", api_key_scheme="")

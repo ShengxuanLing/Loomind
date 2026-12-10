@@ -169,6 +169,18 @@ MUTATIONS: list[tuple[str, str, str, str, str]] = [
      r"\.asst-launcher-icon \{\n  width: 24px;\n  height: 24px;\n  display: block;\n  fill: currentColor;",
      ".asst-launcher-icon {\n  width: 24px;\n  height: 24px;\n  display: block;\n  fill: none;",
      "assistant launcher icon is a filled, centred sparkle"),
+    ("连接方式砍掉 dsh 档", "settings",
+     r"const buttons = \['api', 'dsh'\]\.map\(\(mode\) => \{",
+     "const buttons = ['api'].map((mode) => {",
+     "assistant connection mode exposes both choices"),
+    ("用量链接写死为固定地址", "settings",
+     r"esc\(usage\)",
+     "'https://platform.deepseek.com/usage'",
+     "assistant dsh usage link comes from the server"),
+    ("重新检测退回旧状态端点", "settings",
+     r"api\('/assistant/dsh', \{ method: 'GET' \}\)",
+     "api('/assistant/status', { method: 'GET' })",
+     "assistant dsh refresh re-detects"),
 ]
 
 

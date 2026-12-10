@@ -5117,6 +5117,39 @@ function auditAssistant() {
     ['settings.assistant.statePending', 'settings.assistant.reasonDisabled',
      'settings.assistant.reasonEndpoint'].every(
       (key) => i18n.split("'" + key + "':").length - 1 === 3));
+
+  // 连接方式：本机 DeepSeek Harness (dsh) —— 用它的账号与额度，不碰 API Key。
+  check('assistant connection mode exposes both choices with pressed state',
+    settings.includes('data-assistant-mode') &&
+    settings.includes("'api', 'dsh'") &&
+    /aria-pressed="' \+ \(selected \? 'true' : 'false'\)/.test(settings));
+  check('assistant dsh fields never prefill or echo an API key',
+    settings.includes("mode === 'dsh'") &&
+    !/id="assistant-dsh-(model|command)"[^>]*type="password"/.test(settings));
+  check('assistant dsh status is driven by backend facts',
+    settings.includes('asst.dsh') &&
+    settings.includes('dsh.installed') &&
+    settings.includes('dsh.signed_in') &&
+    settings.includes('dsh.launcher') &&
+    settings.includes('dsh.requests'));
+  check('assistant dsh does not invent a numeric credit balance',
+    !/dsh\.(remaining|balance|credits|used|limit)/.test(settings));
+  check('assistant dsh usage link comes from the server, not a hardcoded URL',
+    settings.includes('dsh.usage_url') &&
+    /href="' \+ esc\(usage\)/.test(settings));
+  check('assistant dsh refresh re-detects through its own endpoint',
+    settings.includes("api('/assistant/dsh'") &&
+    settings.includes('assistant-dsh-refresh'));
+  check('assistant dsh layout styles are defined',
+    CSS.includes('.settings-dsh') && CSS.includes('.settings-link'));
+  check('assistant dsh reason codes are localised in all three tables',
+    ['settings.assistant.reasonDshNotInstalled',
+     'settings.assistant.reasonDshNotLoggedIn',
+     'settings.assistant.reasonDshQuota',
+     'settings.assistant.dshQuotaNote'].every(
+      (key) => i18n.split("'" + key + "':").length - 1 === 3));
+  check('assistant dsh es/ca copies contain no Chinese characters',
+    !/[\u4e00-\u9fff]/.test(i18n.split('  ca: {')[1].split('};')[0].split("settings.assistant.dsh")[1] || ''));
 }
 
 async function main() {

@@ -9810,3 +9810,31 @@ pandas / matplotlib / tkinter 一并收了进去，安装包 345 MB；隔离环�
   `test_packaging`：**178 passed / 1 failed**，失败项为仓库根目录遗留的 `fix_ex.py` /
   `temp_appjs.py`（2026-10 的一次性脚本，与本次改动无关）；`scripts/ui_audit.js`
   **815 checks OK**。
+
+## Loomind 1.3.4 发布 — 2026-12-10（助手新增本机 DeepSeek Harness 连接方式）
+
+版本 1.3.3 → **1.3.4**。Setting → 助手新增第二种连接方式：**本机 DeepSeek Harness
+(`dsh`)**，对话走用户已登录的 DeepSeek 账号额度，不需要 Base URL / API Key。
+Loomind 不读取、不复制、不落盘 dsh 账号凭证。
+
+- [x] 版本四处真源 + 安装包脚本 + 门禁断言同步到 1.3.4
+      (`src/__init__.py` / `src/application/workspace.py` / `tests/__init__.py` /
+      `packaging/installer.iss` / `tests/test_release_gate.py` /
+      `tests/test_production_gate.py` / `tests/test_tray.py`)
+- [x] 新模块 `src/application/assistant/dsh.py`：跨平台发现、profile patch、
+      stdin 调用、状态与稳定错误码；Windows 子进程 `CREATE_NO_WINDOW`
+- [x] `config.py` / `store.py` 新增 `mode` / `dsh_model` / `dsh_command`；
+      原有自建接口配置与密钥加密完全兼容
+- [x] `GET /api/assistant/dsh` 重新探测本机 dsh；`PATCH /api/assistant/config` 接受新字段
+- [x] 设置页连接方式分段器 + dsh 状态卡（安装 / 登录 / 启动程序 / 本次请求数 /
+      最近耗时 / 用量页链接），三语齐备；`ui_audit.js` 824、`ui_mutation_check.py` 37
+- [x] `tests/test_assistant_dsh.py` 31 条；助手相关测试 94 passed；
+      较大子集 750 passed（2 条既有红与本次无关）
+- [x] 真实服务（端口 8791）PATCH → 重检测 → test → chat 全链路实测通过
+- [x] 安装包 `dist/installer/Loomind-1.3.4-Setup.exe`：
+      **116,499,849 字节（111.1 MB）**，
+      SHA-256 `d27773bc7def86e6efb8caa8602ad100a0591f168a8834c483f6a813cd1b14ce`
+      （用干净 venv 重建：之前带 `--system-site-packages` 的 venv 把 torch / llvmlite
+      等无关依赖收进包里，膨胀到 345 MB，已废弃重做）
+- [x] 代码提交、tag v1.3.4 与 GitHub Release 见下方发布回执
+

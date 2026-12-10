@@ -406,4 +406,14 @@ loomind-data/
 
 ---
 
+- **2026-12-10（助手新增「本机 DeepSeek Harness」连接方式，复用 dsh 账号额度）**：设置 → 助手的连接方式从只有「自建接口」扩为两档：**自建 OpenAI-compatible** 与 **本机 DeepSeek Harness (`dsh`)**。后者不需要 Base URL / API Key，对话直接走用户已登录的 DeepSeek 账号额度；Loomind 不读取、不复制、不落盘 dsh 的凭证。
+
+  **实测核验（不是猜接口）**：本机 dsh `0.2.2-rc.5`；`dsh --profile headless -` 从 stdin 读任务、stdout 只给最终答复、stderr 是诊断；headless 默认走 `deepseek-official`（无 key 报 `MISSING_CREDENTIAL`），仅把模型换成 `deepseek-account` 会得到 `ACCOUNT_SIGN_IN_REQUIRED` —— 必须再用 patch 打开 `authorization` / `credentials` / `deepseek-account` 三项，才真正走账号额度（实测答复 `{"reply":"pong","actions":[]}`，3.7s，退出码 0）。dsh 没有公开的额度查询 CLI，因此**不编造余额数字**：设置页只显示检测状态、登录状态、启动程序、本次会话请求数与最近耗时，外加后端下发的用量页链接与「重新检测」按钮。
+
+  **实现**：新模块 `src/application/assistant/dsh.py`（发现 / patch / stdin 调用 / 状态与错误码）；`config.py` + `store.py` 增 `mode`/`dsh_model`/`dsh_command`（原三键配置与密钥加密口径不变）；`workspace.py` 增 `_reconfigure_dsh` / `refresh_assistant_dsh`，状态码 `dsh_not_installed` / `dsh_not_logged_in` / `dsh_quota_exceeded`；端点 `PATCH /api/assistant/config` 接受新字段，新增 `GET /api/assistant/dsh`。**跨机器**：发现顺序 = 显式配置 → PATH → Windows 卸载登记里的真实安装目录（装在 D 盘也能找到）→ macOS/Linux 标准位置 → `$DSH_HOME/dsh-runtimes` 随附运行时；Windows 子进程加 `CREATE_NO_WINDOW`，工作目录是隔离临时目录。
+
+  **守卫**：新 `tests/test_assistant_dsh.py` 31 条（发现 / patch / stdin 契约 / 错误码 / 只读凭证判断 / 配置与 HTTP）；既有 63 条助手测试全绿；`ui_audit.js` 815→**824**（连接方式、dsh 状态由后端事实驱动、不编造余额、用量链接不写死、重新检测走专用端点、三语状态码），`ui_mutation_check.py` 34→**37**（3 条新变异全精准报红）；`ui_render_check.js` 仍 **317/319**（2 条既有路由红未变）。真实 HTTP 端到端：PATCH → dsh 重检测（installed=true / signed_in=true）→ chat 成功且无 warning；修正了「重新检测会重建 provider 并把请求计数清零」的问题。文档：`docs/assistant-local-model.md` §2.5 + §6。
+
+---
+
 *本规范是项目的基础指导文件。随着项目发展，可根据实际需要补充和细化。核心原则——证据优先、绝不编造、明确标注不确定性——始终不变。*

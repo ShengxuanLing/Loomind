@@ -68,6 +68,49 @@ python -m src.application.cli --check
 curl http://127.0.0.1:8000/api/assistant/status
 ```
 
+## 2.5 连接方式：本机 DeepSeek Harness（`dsh`）
+
+不想自己申请 API Key、希望对话直接走 **DeepSeek Harness 账号的额度**时，
+在 **设置 → 助手** 把「连接方式」切到「本机 DeepSeek Harness」即可。
+这一档**不需要** Base URL 和 API Key：登录态和额度全部留在 `dsh` 那边。
+
+| 字段 | 说明 |
+|---|---|
+| 账号登录 | 在 DeepSeek Harness 里完成；Loomind 只显示「已登录 / 未登录」，不读凭证内容 |
+| 模型别名 | 默认 `deepseek-flash` |
+| 可执行文件路径 | 可选；留空则自动发现 |
+
+**自动发现顺序**（因此不绑定某台机器）：显式配置 / `LOOMIND_DSH_BIN`
+→ `PATH` 上的 `dsh` → Windows 卸载登记里的真实安装目录（可装在 D 盘）
+→ macOS/Linux 标准位置 → `$DSH_HOME/dsh-runtimes` 里的随附运行时。
+找不到时设置页明说「未检测到」，不会回退成假模型，也不会偷偷用 API Key。
+
+实测过的 CLI 契约（`dsh 0.2.2-rc.5`）：任务文本走 stdin，最终答复走 stdout，
+诊断走 stderr。Loomind 每次调用会生成一份临时 profile patch，把默认的
+`deepseek-official`（API Key 路由）切到 `deepseek-account`（账号额度路由），
+并把 `authorization` / `credentials` 两个服务打开 —— 缺任一项 dsh 会直接报
+`ACCOUNT_SIGN_IN_REQUIRED` 或 `MISSING_CREDENTIAL`。子进程在独立临时目录里
+运行，Windows 下不弹控制台窗口。
+
+**额度怎么显示**：DeepSeek Harness 没有公开的"查询余额"CLI 命令，余额属于
+它的内部账号接口。因此 Loomind **不编造余额数字**：设置页显示本机检测状态、
+登录状态、启动程序、本次会话实际发出的请求数与最近耗时，并给出 DeepSeek
+Platform 的用量页链接（后端下发 URL，前端不写死）。点「重新检测」可刷新，
+不会把请求计数清零。
+
+失败会映射成稳定状态码（`dsh_not_installed` / `dsh_not_logged_in` /
+`dsh_quota_exceeded`），前端按三语本地化显示，不把 dsh 的英文原文直接甩给用户。
+
+可用环境变量（优先级低于设置页）：
+
+```bat
+set "LOOMIND_ASSISTANT_MODE=dsh"
+set "LOOMIND_ASSISTANT_DSH_MODEL=deepseek-flash"
+set "LOOMIND_DSH_BIN=D:\Program Files\DeepseekHarness\resources\runtime\cli\bin\dsh.cmd"
+```
+
+新增只读端点 `GET /api/assistant/dsh` 用于重新探测本机 dsh（不发模型请求）。
+
 ## 3. 界面怎么用
 
 右下角星形按钮打开面板（再点一次或右上角 × 关闭）。顶部齿轮给出配置说明；
@@ -139,8 +182,9 @@ curl http://127.0.0.1:8000/api/assistant/status
 | GET | `/api/assistant/tools` | 工具清单（名称 / 参数 / 读写属性） |
 | POST | `/api/assistant/chat` | `{message, history?, course_id?, mode?}` |
 | POST | `/api/assistant/confirm` | `{token, approve}` |
-| PATCH | `/api/assistant/config` | 设置页保存：`{enabled?, base_url?, model?, timeout_seconds?, api_key?, clear_api_key?}` |
+| PATCH | `/api/assistant/config` | 设置页保存：`{enabled?, mode?, base_url?, model?, dsh_model?, dsh_command?, timeout_seconds?, api_key?, clear_api_key?}` |
 | POST | `/api/assistant/test` | 一次极小连接测试，失败以 `ok=false` 返回 |
+| GET | `/api/assistant/dsh` | 重新探测本机 dsh（安装 / 登录 / 调用计数，不发模型请求） |
 
 未启用时 `status` 正常返回 `enabled: false`，其余聊天入口 400 `INVALID_INPUT`。
 

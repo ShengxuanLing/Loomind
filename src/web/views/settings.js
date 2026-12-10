@@ -121,7 +121,88 @@ function assistantReasonKey(code) {
   if (code === 'missing_model') return 'settings.assistant.reasonModel';
   if (code === 'incomplete_endpoint') return 'settings.assistant.reasonEndpoint';
   if (code === 'provider_error') return 'settings.assistant.reasonProvider';
+  if (code === 'dsh_not_installed') return 'settings.assistant.reasonDshNotInstalled';
+  if (code === 'dsh_not_logged_in') return 'settings.assistant.reasonDshNotLoggedIn';
+  if (code === 'dsh_quota_exceeded') return 'settings.assistant.reasonDshQuota';
   return '';
+}
+
+/**
+ * dsh 状态卡片：装没装 / 登录没登录 / 用哪个模型 / 本次发了多少请求。
+ * **不显示额度数字** —— 额度归 DeepSeek Harness 管，Loomind 不读账号凭证，
+ * 所以这里只给"打开用量页"的入口和自己的调用计数（实测得到的事实）。
+ */
+function assistantDshHtml(asst) {
+  const dsh = asst.dsh || null;
+  const installed = dsh ? dsh.installed !== false : false;
+  const signedIn = dsh ? dsh.signed_in : null;
+  const lines = [];
+  lines.push('<div class="settings-row"><span class="settings-row-label">' +
+    t('settings.assistant.dshInstall') + '</span>' +
+    '<span class="settings-row-note' + (installed ? '' : ' warn') + '">' +
+    t(installed ? 'settings.assistant.dshInstalled' : 'settings.assistant.dshMissing') +
+    '</span></div>');
+  if (installed) {
+    const stateKey = signedIn === true
+      ? 'settings.assistant.dshSignedIn'
+      : (signedIn === false
+        ? 'settings.assistant.dshSignedOut'
+        : 'settings.assistant.dshUnknown');
+    lines.push('<div class="settings-row"><span class="settings-row-label">' +
+      t('settings.assistant.dshAccount') + '</span>' +
+      '<span class="settings-row-note' + (signedIn === false ? ' warn' : '') + '">' +
+      t(stateKey) + '</span></div>');
+    lines.push('<div class="settings-row"><span class="settings-row-label">' +
+      t('settings.assistant.dshLauncher') + '</span>' +
+      '<span class="settings-row-note mono">' + esc(String(dsh.launcher || '')) +
+      '</span></div>');
+    lines.push('<div class="settings-row"><span class="settings-row-label">' +
+      t('settings.assistant.dshCalls') + '</span>' +
+      '<span class="settings-row-note">' +
+      esc(t('settings.assistant.dshCallsValue', {
+        n: String(dsh.requests || 0),
+        ms: String(Math.round(Number(dsh.last_latency_ms || 0)))
+      })) + '</span></div>');
+    lines.push('<p class="settings-row-note">' +
+      t('settings.assistant.dshQuotaNote') + '</p>');
+  } else {
+    lines.push('<p class="settings-row-note">' +
+      t('settings.assistant.dshHowTo') + '</p>');
+  }
+  const usage = dsh && dsh.usage_url ? String(dsh.usage_url) : '';
+  return '<div class="settings-dsh">' +
+    lines.join('') +
+    '<div class="settings-field"><span>' + t('settings.assistant.dshModel') + '</span>' +
+    '<input type="text" id="assistant-dsh-model" autocomplete="off"' +
+    ' value="' + esc(String(asst.dsh_model || 'deepseek-flash')) + '"></div>' +
+    '<div class="settings-field"><span>' + t('settings.assistant.dshCommand') + '</span>' +
+    '<input type="text" id="assistant-dsh-command" autocomplete="off"' +
+    ' placeholder="' + esc(t('settings.assistant.dshCommandHint')) + '"' +
+    ' value="' + esc(String(asst.dsh_command || '')) + '"></div>' +
+    '<div class="settings-actions">' +
+    '<button type="button" id="assistant-dsh-refresh">' +
+    t('settings.assistant.dshRefresh') + '</button>' +
+    (usage ? '<a class="settings-link" href="' + esc(usage) +
+      '" target="_blank" rel="noopener noreferrer">' +
+      t('settings.assistant.dshUsageLink') + '</a>' : '') +
+    '</div>' +
+    '</div>';
+}
+
+function assistantModeSeg(asst) {
+  const current = String(asst.mode || 'api') === 'dsh' ? 'dsh' : 'api';
+  const buttons = ['api', 'dsh'].map((mode) => {
+    const selected = current === mode;
+    return '<button type="button" class="lang-btn' + (selected ? ' active' : '') +
+      '" aria-pressed="' + (selected ? 'true' : 'false') +
+      '" data-assistant-mode="' + mode + '">' +
+      t(mode === 'dsh' ? 'settings.assistant.modeDsh' : 'settings.assistant.modeApi') +
+      '</button>';
+  }).join('');
+  return '<div class="settings-field"><span>' +
+    t('settings.assistant.mode') + '</span>' +
+    '<div class="lang-seg" role="group" aria-label="' +
+    esc(t('settings.assistant.mode')) + '">' + buttons + '</div></div>';
 }
 
 function settingsAssistantHtml(snap) {
@@ -151,15 +232,8 @@ function settingsAssistantHtml(snap) {
   const reason = reasonKey
     ? '<p class="settings-row-note warn">' + t(reasonKey) + '</p>'
     : '';
-  return '<section class="settings-card">' +
-    '<h2>' + t('settings.assistant.title') + '</h2>' +
-    '<p class="settings-desc">' + t('settings.assistant.desc') + '</p>' +
-    '<div class="settings-row"><span class="settings-row-label" id="label-assistant">' +
-    t('settings.assistant.enable') + '</span>' +
-    '<label class="switch"><input type="checkbox" id="toggle-assistant-enabled"' +
-    ' aria-labelledby="label-assistant"' + checked + '>' +
-    '<span class="switch-track" aria-hidden="true">' +
-    '<span class="switch-knob"></span></span></label></div>' +
+  const isDsh = String(asst.mode || 'api') === 'dsh';
+  const apiFields =
     '<div class="settings-field"><span>' + t('settings.assistant.baseUrl') + '</span>' +
     '<input type="url" id="assistant-base-url" autocomplete="off"' +
     ' placeholder="…/v1" value="' + esc(String(asst.base_url || '')) + '"></div>' +
@@ -175,13 +249,25 @@ function settingsAssistantHtml(snap) {
     '<div class="settings-row"><span class="settings-row-label">' +
     t('settings.assistant.keyState') + '</span>' +
     '<span class="settings-row-note">' + esc(keyHint) + ' · ' + esc(protection) +
-    '</span></div>' + stateRow + reason +
+    '</span></div>';
+  return '<section class="settings-card">' +
+    '<h2>' + t('settings.assistant.title') + '</h2>' +
+    '<p class="settings-desc">' + t('settings.assistant.desc') + '</p>' +
+    '<div class="settings-row"><span class="settings-row-label" id="label-assistant">' +
+    t('settings.assistant.enable') + '</span>' +
+    '<label class="switch"><input type="checkbox" id="toggle-assistant-enabled"' +
+    ' aria-labelledby="label-assistant"' + checked + '>' +
+    '<span class="switch-track" aria-hidden="true">' +
+    '<span class="switch-knob"></span></span></label></div>' +
+    assistantModeSeg(asst) +
+    (isDsh ? assistantDshHtml(asst) : apiFields) +
+    stateRow + reason +
     '<div class="settings-actions">' +
     '<button type="button" class="primary" id="assistant-save">' +
     t('settings.assistant.save') + '</button>' +
     '<button type="button" id="assistant-test">' +
     t('settings.assistant.test') + '</button>' +
-    (keySaved ? '<button type="button" id="assistant-clear-key">' +
+    (!isDsh && keySaved ? '<button type="button" id="assistant-clear-key">' +
       t('settings.assistant.clearKey') + '</button>' : '') +
     '</div>' +
     '<div id="assistant-test-result" class="update-result" aria-live="polite"></div>' +
@@ -351,16 +437,28 @@ function assistantTestResult(text, bad) {
  */
 function assistantFormPatch() {
   const enabled = document.getElementById('toggle-assistant-enabled');
+  const activeMode = document.querySelector
+    ? document.querySelector('[data-assistant-mode][aria-pressed="true"]')
+    : null;
+  const mode = activeMode ? String(activeMode.getAttribute('data-assistant-mode') || 'api') : 'api';
+  const body = {
+    enabled: Boolean(enabled && enabled.checked),
+    mode: mode
+  };
+  const timeout = document.getElementById('assistant-timeout');
+  if (timeout) body.timeout_seconds = Number(timeout.value || 60) || 60;
+  if (mode === 'dsh') {
+    const dshModel = document.getElementById('assistant-dsh-model');
+    const dshCommand = document.getElementById('assistant-dsh-command');
+    body.dsh_model = String(dshModel ? dshModel.value : '').trim();
+    body.dsh_command = String(dshCommand ? dshCommand.value : '').trim();
+    return body;
+  }
   const baseUrl = document.getElementById('assistant-base-url');
   const model = document.getElementById('assistant-model');
   const apiKey = document.getElementById('assistant-api-key');
-  const timeout = document.getElementById('assistant-timeout');
-  const body = {
-    enabled: Boolean(enabled && enabled.checked),
-    base_url: String(baseUrl ? baseUrl.value : '').trim(),
-    model: String(model ? model.value : '').trim(),
-    timeout_seconds: Number(timeout ? timeout.value : 60) || 60
-  };
+  body.base_url = String(baseUrl ? baseUrl.value : '').trim();
+  body.model = String(model ? model.value : '').trim();
   const key = String(apiKey ? apiKey.value : '').trim();
   if (key) body.api_key = key;
   return body;
@@ -372,6 +470,41 @@ function assistantSaveError(err) {
 }
 
 function wireAssistantSettings() {
+  // 连接方式：点一下就存（与启用开关同一语义），不需要再按保存。
+  const modeButtons = document.querySelectorAll
+    ? document.querySelectorAll('[data-assistant-mode]')
+    : [];
+  Array.prototype.forEach.call(modeButtons, (btn) => {
+    if (!btn.addEventListener) return;
+    btn.addEventListener('click', () => {
+      const mode = String(btn.getAttribute('data-assistant-mode') || 'api');
+      if (String(btn.getAttribute('aria-pressed')) === 'true') return;
+      api('/assistant/config', { method: 'PATCH', body: { mode: mode } })
+        .then(() => {
+          toast(t('settings.assistant.saved'));
+          route();
+        })
+        .catch((err) => assistantSaveError(err));
+    });
+  });
+
+  // 重新检测本机 dsh：用户可能刚装好或刚登录，这里不重启也能刷新。
+  const refresh = document.getElementById('assistant-dsh-refresh');
+  if (refresh && refresh.addEventListener) {
+    refresh.addEventListener('click', () => {
+      refresh.disabled = true;
+      api('/assistant/dsh', { method: 'GET' })
+        .then(() => {
+          refresh.disabled = false;
+          route();
+        })
+        .catch((err) => {
+          refresh.disabled = false;
+          assistantSaveError(err);
+        });
+    });
+  }
+
   // 开关与其他设置项一样**立即保存**，不留“界面开着、服务端没改”的中间态。
   const toggle = document.getElementById('toggle-assistant-enabled');
   if (toggle && toggle.addEventListener) {

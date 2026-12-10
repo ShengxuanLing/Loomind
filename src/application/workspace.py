@@ -90,7 +90,7 @@ from src.schedule import (
 __all__ = ["CourseContext", "Workspace", "APPLICATION_NAME", "APPLICATION_VERSION"]
 
 APPLICATION_NAME = "Loomind"
-APPLICATION_VERSION = "1.3.3"
+APPLICATION_VERSION = "1.3.4"
 
 #: update_settings 的哨兵: 区分"没传这个字段"与"传了 None"。
 #: ``local_ai_enabled`` 的 None 是有意义的 (显式跟随环境), 不能用 None 当默认。
@@ -2708,6 +2708,8 @@ class Workspace:
             )
             self._assistant_reason_code = "disabled"
             return self.assistant_status()
+        if config.is_dsh:
+            return self._reconfigure_dsh(config)
         if not config.model:
             self._assistant_reason = "assistant model is not configured"
             self._assistant_reason_code = "missing_model"
@@ -2739,6 +2741,45 @@ class Workspace:
         self._assistant = AssistantService(self, provider=provider, config=config)
         return self.assistant_status()
 
+    def _reconfigure_dsh(self, config: Any) -> dict[str, Any]:
+        """``dsh`` 连接方式: 不碰 URL / key, 只找本机 CLI 并核一下登录态。
+
+        找不到 CLI 就不装 provider (状态码 ``dsh_not_installed``); 找到但没登录
+        仍然装上 provider —— 登录入口在 DeepSeek Harness 那边, Loomind 只把真实
+        情况说清楚, 不代替用户登录。
+        """
+        from src.application.assistant.dsh import (
+            DshProvider,
+            default_dsh_home,
+            discover_dsh,
+        )
+
+        location = discover_dsh(explicit=config.dsh_command)
+        if location is None:
+            self._assistant_reason = (
+                "DeepSeek Harness (dsh) was not found on this computer"
+            )
+            self._assistant_reason_code = "dsh_not_installed"
+            return self.assistant_status()
+        provider = DshProvider(
+            location,
+            model=config.dsh_model,
+            home=default_dsh_home(),
+            timeout_seconds=config.timeout_seconds,
+        )
+        from src.application.assistant.service import AssistantService
+
+        self._assistant = AssistantService(self, provider=provider, config=config)
+        if provider.status().get("signed_in") is False:
+            self._assistant_reason = (
+                "DeepSeek Harness is installed but not signed in; open it and sign in"
+            )
+            self._assistant_reason_code = "dsh_not_logged_in"
+        else:
+            self._assistant_reason = ""
+            self._assistant_reason_code = ""
+        return self.assistant_status()
+
     def assistant_settings_view(self) -> dict[str, Any]:
         """设置页可见的助手配置（**绝不含密钥明文**）。"""
         settings = self._assistant_settings
@@ -2753,6 +2794,11 @@ class Workspace:
                 (config.timeout_seconds if config else settings.timeout_seconds) or 60
             ),
             "json_mode": bool(config.json_mode if config else True),
+            "mode": str((config.mode if config else settings.mode) or "api"),
+            "dsh_model": str(
+                (config.dsh_model if config else settings.dsh_model) or ""
+            ),
+            "dsh_command": str(settings.dsh_command or ""),
             "api_key_present": bool(
                 settings.api_key_sealed
                 or (config.api_key_present if config else False)
@@ -2808,9 +2854,11 @@ class Workspace:
                 "ok": False,
                 "latency_ms": round((time.monotonic() - started) * 1000, 1),
                 "error": str(exc)[:500],
+                "reason_code": str(getattr(exc, "reason_code", "") or ""),
             }
 
     def assistant_status(self) -> dict[str, Any]:
+        mode = str(getattr(self._assistant_config, "mode", "") or "api")
         if self._assistant is None:
             return {
                 "enabled": False,
@@ -2820,14 +2868,34 @@ class Workspace:
                 "write_tools": 0,
                 "pending": 0,
                 "write_policy": "confirm-required",
+                "mode": mode,
                 "reason": self._assistant_reason,
                 "reason_code": self._assistant_reason_code,
             }
-        return {
+        payload = {
             **self._assistant.status(),
+            "mode": mode,
             "reason": self._assistant_reason,
             "reason_code": self._assistant_reason_code,
         }
+        describe = getattr(getattr(self._assistant, "_provider", None), "status", None)
+        if callable(describe):
+            payload["dsh"] = describe()
+        return payload
+
+    def refresh_assistant_dsh(self) -> dict[str, Any]:
+        """重新探测本机 dsh (只重读安装/登录态, 不发模型请求)。
+
+        用户装好或登录 DeepSeek Harness 之后无需重启 Loomind 就能看到变化。
+        """
+        config = self._assistant_config
+        if config is not None and getattr(config, "is_dsh", False):
+            # 已有 provider 时**不重建**: assistant_status() 每次都会重读账号
+            # 状态, 而重建会把本次会话的调用计数清零 (那就是在骗用户)。
+            # 只有启动时没找到 dsh、assistant 为空时才需要重新发现。
+            if self._assistant is None:
+                self.reconfigure_assistant_from_store()
+        return self.assistant_status()
 
     def assistant_tools(self) -> list[dict[str, Any]]:
         from src.application.assistant.tools import tool_catalog

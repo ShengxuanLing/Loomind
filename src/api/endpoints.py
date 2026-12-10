@@ -1553,6 +1553,9 @@ def build_router(workspace: Workspace) -> Router:
             "json_mode",
             "api_key",
             "clear_api_key",
+            "mode",
+            "dsh_model",
+            "dsh_command",
         }
         fields = {k: v for k, v in body.items() if k in allowed}
         if not fields:
@@ -1569,11 +1572,16 @@ def build_router(workspace: Workspace) -> Router:
     def test_assistant_config(request: Request) -> ApiResponse:
         return success(workspace.test_assistant_connection())
 
+    def assistant_dsh_status(request: Request) -> ApiResponse:
+        # 重新探测本机 dsh (用户可能刚装好 / 刚登录), 不发模型请求。
+        return success(workspace.refresh_assistant_dsh())
+
     router.get("/api/assistant/status", assistant_status)
     router.get("/api/assistant/tools", assistant_tools)
     router.post("/api/assistant/chat", assistant_chat)
     router.post("/api/assistant/confirm", assistant_confirm)
     router.patch("/api/assistant/config", patch_assistant_config)
     router.post("/api/assistant/test", test_assistant_config)
+    router.get("/api/assistant/dsh", assistant_dsh_status)
 
     return router

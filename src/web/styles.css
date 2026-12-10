@@ -623,6 +623,17 @@ body.settings-page .shell { grid-template-columns: var(--rail-w) minmax(0, 1fr);
 .settings-actions {
   display: flex; flex-wrap: wrap; gap: var(--sp-2); padding-top: var(--sp-2);
 }
+/* 本机 DeepSeek Harness 卡片: 与上方字段同一节奏, 只多一层左缩进分隔。 */
+.settings-dsh {
+  display: flex; flex-direction: column;
+  border-left: 2px solid var(--border-strong);
+  padding-left: var(--sp-3); margin: var(--sp-2) 0 var(--sp-1);
+}
+.settings-link {
+  align-self: center; color: var(--accent); text-decoration: none;
+  font-size: var(--fs-sm);
+}
+.settings-link:hover, .settings-link:focus-visible { text-decoration: underline; }
 
 /* 开关 (checkbox 视觉隐藏, 轨道 + 滑块是可见部分)。 */
 .switch { position: relative; display: inline-flex; flex: none; cursor: pointer; }
