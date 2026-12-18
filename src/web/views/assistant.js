@@ -24,8 +24,36 @@ const ASSISTANT = {
   mode: 'confirm',
   status: null,
   messages: [],
-  quickRendered: ''
+  quickRendered: '',
+  quickOpen: false
 };
+
+let _asstResizeTimer = null;
+
+function assistantNotifyResize() {
+  if (typeof syncTopbarHeight === 'function') syncTopbarHeight();
+  if (typeof window === 'undefined' || typeof window.dispatchEvent !== 'function' ||
+      typeof Event !== 'function') return;
+  window.dispatchEvent(new Event('resize'));
+  if (typeof window.setTimeout === 'function') {
+    if (_asstResizeTimer && typeof window.clearTimeout === 'function') {
+      window.clearTimeout(_asstResizeTimer);
+    }
+    _asstResizeTimer = window.setTimeout(() => {
+      _asstResizeTimer = null;
+      if (typeof syncTopbarHeight === 'function') syncTopbarHeight();
+      window.dispatchEvent(new Event('resize'));
+    }, 280);
+  }
+}
+
+function assistantSyncBodyState() {
+  if (typeof document !== 'undefined' && document.body && document.body.classList) {
+    document.body.classList.toggle('asst-open', !!ASSISTANT.open);
+    document.body.classList.toggle('asst-wide', !!(ASSISTANT.open && ASSISTANT.wide));
+  }
+  assistantNotifyResize();
+}
 
 function assistantPanel() { return document.getElementById('assistant-panel'); }
 function assistantLauncher() { return document.getElementById('assistant-launcher'); }
@@ -39,6 +67,25 @@ function assistantBoot() {
     ev.preventDefault();
     const input = assistantInput();
     if (input) assistantSend(input.value);
+  });
+  const input = assistantInput();
+  if (input) {
+    input.addEventListener('keydown', (ev) => {
+      if (ev.key === 'Enter' && !ev.shiftKey && !ev.isComposing) {
+        ev.preventDefault();
+        assistantSend(input.value);
+      }
+    });
+  }
+  document.addEventListener('keydown', (ev) => {
+    if (ev.key !== 'Escape') return;
+    // 快捷提问浮层是“抽屉里的抽屉”: 先收它, 再关面板 —— 一次 Esc 一层。
+    if (ASSISTANT.quickOpen) {
+      ASSISTANT.quickOpen = false;
+      assistantSyncQuickPopover();
+      return;
+    }
+    if (ASSISTANT.open) assistantToggle(false);
   });
   const course = document.getElementById('asst-course');
   if (course) course.addEventListener('change', () => switchCourse(course.value));
@@ -66,6 +113,11 @@ async function assistantLoadStatus() {
       ? t('asst.statusOn', { model: s.model || '?' })
       : t('asst.statusOff');
     el.setAttribute('title', s.enabled ? String(s.model || '') : String(s.reason || ''));
+    el.setAttribute('data-enabled', s.enabled ? 'true' : 'false');
+    // 状态文案由这里按真实 enabled 写; 静态骨架上的 data-i18n="asst.statusOff"
+    // 会让 applyI18n() 在路由/语言切换时把文字改回“未启用”, 而 data-enabled
+    // 仍是 true (绿点) —— 摘掉属性, 避免两者再次不一致。
+    if (typeof el.removeAttribute === 'function') el.removeAttribute('data-i18n');
   }
 }
 
@@ -76,6 +128,11 @@ function assistantClick(ev) {
   const action = node.getAttribute('data-asst');
   if (action === 'toggle') { assistantToggle(!ASSISTANT.open); return; }
   if (action === 'close') { assistantToggle(false); return; }
+  if (action === 'quick-toggle') {
+    ASSISTANT.quickOpen = !ASSISTANT.quickOpen;
+    assistantSyncQuickPopover();
+    return;
+  }
   if (action === 'help') {
     assistantToggle(false);
     window.location.hash = '#/settings/assistant';
@@ -85,6 +142,7 @@ function assistantClick(ev) {
     ASSISTANT.wide = !ASSISTANT.wide;
     const panel = assistantPanel();
     if (panel) panel.classList.toggle('asst-panel-wide', ASSISTANT.wide);
+    assistantSyncBodyState();
     return;
   }
   if (action === 'view-schedule') {
@@ -99,6 +157,8 @@ function assistantClick(ev) {
     return;
   }
   if (action === 'draft') {
+    ASSISTANT.quickOpen = false;
+    assistantSyncQuickPopover();
     const input = assistantInput();
     input.value = t('asst.draft');
     input.focus();
@@ -106,6 +166,8 @@ function assistantClick(ev) {
     return;
   }
   if (action === 'prompt') {
+    ASSISTANT.quickOpen = false;
+    assistantSyncQuickPopover();
     assistantSend(node.getAttribute('data-asst-prompt') || '');
     return;
   }
@@ -118,13 +180,18 @@ function assistantClick(ev) {
 
 function assistantToggle(open) {
   ASSISTANT.open = !!open;
+  ASSISTANT.quickOpen = false;
+  assistantSyncQuickPopover();
   const panel = assistantPanel();
   const launcher = assistantLauncher();
   if (panel) panel.hidden = !ASSISTANT.open;
+  assistantSyncBodyState();
   if (launcher) launcher.setAttribute('aria-expanded', ASSISTANT.open ? 'true' : 'false');
   if (ASSISTANT.open) {
     assistantSyncCourse();
     void assistantLoadStatus();
+    // 空态引导清单是渲染出来的文案: 换了语言再开抽屉必须重画, 否则还是上一语。
+    if (!ASSISTANT.messages.length) assistantRenderMessages();
     const input = assistantInput();
     if (input) input.focus();
     assistantScroll();
@@ -142,16 +209,35 @@ function assistantSyncCourse() {
     '>—</option>' + scheduleCourseOptions(state.courseId);
 }
 
+function assistantQuickItemsHtml(itemClass) {
+  return ASST_QUICK.map((label) => {
+    const action = label === 'asst.quick.schedule' ? 'draft' : 'prompt';
+    const text = t(label === 'asst.quick.schedule' ? 'asst.plan' : label);
+    return '<button type="button" class="' + itemClass + '" data-asst="' + action + '" ' +
+      'data-asst-prompt="' + esc(t(label)) + '"><span>' + esc(text) + '</span>' +
+      '<span class="asst-quick-arrow" aria-hidden="true">→</span></button>';
+  }).join('');
+}
+
+function assistantSyncQuickPopover() {
+  const host = document.getElementById('asst-quick');
+  const toggle = document.getElementById('asst-quick-toggle');
+  const show = !!ASSISTANT.quickOpen;
+  if (host) host.hidden = !show;
+  if (toggle) toggle.setAttribute('aria-expanded', show ? 'true' : 'false');
+}
+
 function assistantRenderQuick() {
   const host = document.getElementById('asst-quick');
   if (!host) return;
   const key = ASSISTANT.quickRendered = ASST_QUICK.join('|') + '|' + state.lang;
-  if (host.dataset && host.dataset.rendered === key) return;
-  host.innerHTML = ASST_QUICK.map((label) =>
-    '<button type="button" class="asst-quick-btn" data-asst="' + (label === 'asst.quick.schedule' ? 'draft' : 'prompt') + '" ' +
-    'data-asst-prompt="' + esc(t(label)) + '">' + esc(t(label === 'asst.quick.schedule' ? 'asst.plan' : label)) + '</button>'
-  ).join('');
+  if (host.dataset && host.dataset.rendered === key) {
+    assistantSyncQuickPopover();
+    return;
+  }
+  host.innerHTML = assistantQuickItemsHtml('asst-quick-btn');
   if (host.dataset) host.dataset.rendered = key;
+  assistantSyncQuickPopover();
 }
 
 function assistantHistory() {
@@ -306,7 +392,8 @@ function assistantRenderMessages() {
   const list = assistantList();
   if (!list) return;
   if (!ASSISTANT.messages.length) {
-    list.innerHTML = '<div class="asst-empty"><p>' + esc(t('asst.intro')) + '</p></div>';
+    list.innerHTML = '<div class="asst-empty"><p>' + esc(t('asst.intro')) + '</p>' +
+      '<div class="asst-empty-quick">' + assistantQuickItemsHtml('asst-empty-item') + '</div></div>';
   } else {
     list.innerHTML = ASSISTANT.messages.map(assistantMessageHTML).join('');
   }

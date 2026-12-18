@@ -90,7 +90,7 @@ from src.schedule import (
 __all__ = ["CourseContext", "Workspace", "APPLICATION_NAME", "APPLICATION_VERSION"]
 
 APPLICATION_NAME = "Loomind"
-APPLICATION_VERSION = "1.3.4"
+APPLICATION_VERSION = "1.3.5"
 
 #: update_settings 的哨兵: 区分"没传这个字段"与"传了 None"。
 #: ``local_ai_enabled`` 的 None 是有意义的 (显式跟随环境), 不能用 None 当默认。

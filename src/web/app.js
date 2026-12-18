@@ -1498,7 +1498,10 @@ document.addEventListener('click', (event) => {
 
 function parseHash() {
   const raw = (window.location.hash || '#/').replace(/^#/, '');
-  return raw.split('/').filter((part) => part.length > 0).map(decodeURIComponent);
+  // 已移除的学生页旧书签统一映射到课程入口。
+  const canonical = raw.replace(/^\/students\/?$/, '/courses')
+    .replace(/^\/courses\/[^/]+\/students\/[^/]+\/?$/, '/courses');
+  return canonical.split('/').filter((part) => part.length > 0).map(decodeURIComponent);
 }
 
 async function route() {
@@ -1688,6 +1691,15 @@ window.addEventListener('hashchange', () => { route(); });
 // 顶栏折行后的真实高度会变, 侧边栏的 sticky 偏移跟着它走 (见 syncTopbarHeight)。
 window.addEventListener('resize', () => { syncTopbarHeight(); });
 window.addEventListener('DOMContentLoaded', () => {
+  try {
+    if (typeof document !== 'undefined' && document.documentElement &&
+        typeof document.documentElement.setAttribute === 'function') {
+      document.documentElement.setAttribute('data-theme', 'light');
+    }
+    if (typeof window !== 'undefined' && window.localStorage) {
+      window.localStorage.removeItem('ca.theme');
+    }
+  } catch (err) { /* ignore */ }
   // 界面语言只有一个入口: 设置页的分段器 (settings.js 的 .lang-seg 按钮经
   // data-lang 委托调 setLang + route)。顶栏的 #ui-language 选择器于
   // 2026-10-16 全站删除, 这里不再有第二个接线点。

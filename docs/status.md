@@ -9844,3 +9844,26 @@ GitHub Release https://github.com/ShengxuanLing/Loomind/releases/tag/v1.3.4 ，
 附件 `Loomind-1.3.4-Setup.exe`（116,499,849 字节）；
 冻结包自检 `Loomind.exe verify-static` OK，PYZ 内确认存在
 `src.application.assistant.dsh`。
+
+## Loomind 1.3.5 发布 — 2026-12-18（浅色界面重构 + 日程三视图日历 + 今日焦点）
+
+版本 1.3.4 → **1.3.5**。默认切换为暖纸底浅色主题并重做设计 token；日程页升级为
+月/周/日三视图日历（课程课堂作为只读叠层），新增重复日程批量创建与预览；
+今日页新增「今日焦点」；助手面板快捷提问改为可展开浮层并修复旧学生页书签路由。
+
+- [x] 版本真源 + 安装包脚本 + 门禁断言同步到 1.3.5
+      (`src/__init__.py` / `src/application/workspace.py` / `tests/__init__.py` /
+      `packaging/installer.iss` / `tests/test_release_gate.py` /
+      `tests/test_production_gate.py` / `tests/test_tray.py`)
+- [x] `src/web/styles.css` / `index.html` / `app.js`：浅色主题重构（默认 `data-theme="light"`）
+- [x] `views/schedule.js`：月/周/日视图、时间轴、重叠分栏、迷你月历、图例与日程明细；
+      重复规则（每天 / 工作日 / 周末 / 每周指定日）与批量创建（上限 90 条）
+- [x] `views/dashboard.js`：今日焦点卡片与快捷计数条
+- [x] `views/assistant.js`：快捷提问浮层、Enter 发送、Esc 逐层关闭与自适应宽度
+- [x] `views/knowledge-graph.js`：窗口/抽屉尺寸变化时自动重排画布
+- [x] 守卫：`scripts/ui_audit.js` 824 全过；`scripts/ui_render_check.js` 319 全过
+- [x] 门禁子集 60 passed；安装包 `dist/installer/Loomind-1.3.5-Setup.exe`：
+      **116,491,974 字节（111.1 MB）**，
+      SHA-256 `13e4f66a1073a5d8b1c73be878764515ef1c751032e9edc7e5074dc60d2d9a97`；
+      冻结包自检 `Loomind.exe verify-static` OK
+- [x] 代码提交、tag v1.3.5 与 GitHub Release 见下方发布回执

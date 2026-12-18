@@ -1,10 +1,10 @@
 <!DOCTYPE html>
-<html lang="zh-CN">
+<html lang="zh-CN" data-theme="light">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="color-scheme" content="light dark">
-  <meta name="theme-color" content="#071638">
+  <meta name="color-scheme" content="light">
+  <meta name="theme-color" content="#f6f3ec">
   <title>Loomind · Weave Knowledge Together.</title>
   <link rel="icon" type="image/png" sizes="32x32" href="/icons/favicon-32.png">
   <link rel="icon" type="image/png" sizes="16x16" href="/icons/favicon-16.png">
@@ -194,13 +194,13 @@
         </button>
       </div>
     </header>
+    <label class="asst-course"><span data-i18n="mc.current">当前课程</span> <select id="asst-course"></select></label>
 
-    <button hidden id="asst-configure" data-asst="help" data-i18n="asst.configure">配置助手</button>
+    <button hidden id="asst-configure" class="asst-configure" data-asst="help" data-i18n="asst.configure">配置助手</button>
     <div id="asst-messages" class="asst-messages" role="log" aria-live="polite" aria-relevant="additions"></div>
 
-    <label class="asst-course"><span data-i18n="mc.current">当前课程</span> <select id="asst-course"></select></label>
     <form id="asst-form" class="asst-compose">
-      <div id="asst-quick" class="asst-quick" aria-label="快捷提问"></div>
+      <div id="asst-quick" class="asst-quick" aria-label="快捷提问" hidden></div>
       <div class="asst-input-row">
         <label class="asst-mode">
           <span data-i18n="asst.modeLabel">写入方式</span>
@@ -211,6 +211,11 @@
         </label>
         <textarea id="asst-input" rows="2" maxlength="4000"
                   data-i18n-ph="asst.placeholder"></textarea>
+        <button type="button" id="asst-quick-toggle" class="asst-quick-toggle"
+                data-asst="quick-toggle" aria-expanded="false"
+                data-i18n-title="asst.quickToggle" aria-label="快捷提问">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M13 2L4.5 13.5H11L10 22L19.5 10.5H13L13 2Z"/></svg>
+        </button>
         <button type="submit" id="asst-send" class="asst-send"
                 data-i18n-title="asst.send" aria-label="发送">
           <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 20V4M6 10l6-6 6 6"/></svg>

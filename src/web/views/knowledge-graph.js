@@ -51,6 +51,7 @@ const KM_GRAPH_STATE = {
   view: { x: 0, y: 0, k: 1 },
   boundCanvas: null,
   dragging: false,
+  resizeBound: false,
 };
 
 // ---- 数据访问 -------------------------------------------------------------
@@ -178,12 +179,7 @@ const KM_GRAPH_THEME_TOKENS = [
 ];
 
 function kmGraphPrefersDark() {
-  try {
-    return !!(typeof window !== 'undefined' && window.matchMedia &&
-      window.matchMedia('(prefers-color-scheme: dark)').matches);
-  } catch (err) {
-    return false;
-  }
+  return false;
 }
 
 function kmGraphTheme() {
@@ -452,6 +448,18 @@ function kmGraphMount() {
   if (KM_GRAPH_STATE.boundCanvas !== canvas) {
     kmGraphBind(canvas, graph);
     KM_GRAPH_STATE.boundCanvas = canvas;
+  }
+  // 抽屉开合 / 视口尺寸变化都会改变画布可用宽度: 监听 window resize,
+  // 重算画布像素尺寸并重绘 (只需绑定一次)。
+  if (!KM_GRAPH_STATE.resizeBound && typeof window !== 'undefined' &&
+      typeof window.addEventListener === 'function') {
+    KM_GRAPH_STATE.resizeBound = true;
+    window.addEventListener('resize', () => {
+      const liveCanvas = document.getElementById('km-graph-canvas');
+      const liveGraph = kmGraph();
+      if (!liveCanvas || !liveGraph) return;
+      kmGraphResize(liveCanvas, liveGraph);
+    });
   }
   kmGraphResize(canvas, graph);
   // 每份数据自动"适应窗口"一次 —— 否则首屏停在 (0,0)/1x, 簇被推到画布

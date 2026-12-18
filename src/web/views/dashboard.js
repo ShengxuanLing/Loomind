@@ -453,9 +453,6 @@ async function pageToday() {
   const data = await api('/student-today');
 
   const counts = data.counts || {};
-  const stat = (label, value) =>
-    '<div class="stat"><div class="stat-label">' + esc(label) + '</div>' +
-    '<div class="stat-value">' + esc(value) + '</div></div>';
 
   const classes = data.classes_today || [];
   const study = data.study || [];
@@ -672,70 +669,135 @@ async function pageToday() {
       )).join('') + '</ul>'
     : '<p class="muted small">' + t('attention.none') + '</p>';
 
+  // ---- T2: 今日焦点 (纯派生展示, 绝不声称已掌握) ------------------------
+  const focus = (() => {
+    if (classes.length) {
+      const first = classes[0];
+      const parsed = parseSessionTitle(first.title);
+      return {
+        key: 'class',
+        label: t('today.focusNextClass'),
+        title: parsed.kind || parsed.head || t('未命名课堂'),
+        note: [first.course_name || '', parsed.time || ''].filter(Boolean).join(' · '),
+        href: '#/courses/' + encodeURIComponent(first.course_id) + '/sessions/' +
+          encodeURIComponent(first.session_id),
+      };
+    }
+    const studyBlock = study.filter((block) =>
+      block && (block.next_task || (block.tasks_today || []).length))[0];
+    if (studyBlock) {
+      const nextTask = studyBlock.next_task || (studyBlock.tasks_today || [])[0] || {};
+      return {
+        key: 'study',
+        label: t('today.focusNextStudy'),
+        title: studyBlock.course_name || t('today.study'),
+        note: nextTask.knowledge_point_id
+          ? (t('today.next') + ': ' + nextTask.knowledge_point_id) : '',
+        href: '#/learn',
+      };
+    }
+    if (pending.length) {
+      const first = pending[0];
+      return {
+        key: 'exercise',
+        label: t('today.focusNextExercise'),
+        title: first.prompt || first.exercise_id || t('today.exercisesCard'),
+        note: first.course_name || '',
+        href: '#/courses/' + encodeURIComponent(first.course_id) + '/exercises/' +
+          encodeURIComponent(first.exercise_id),
+      };
+    }
+    if (reviewItems.length) {
+      return {
+        key: 'review',
+        label: t('today.focusNextReview'),
+        title: String(review.total || reviewItems.length) + ' ' + t('today.itemCount'),
+        note: '',
+        href: '#/reviews',
+      };
+    }
+    return {
+      key: 'clear',
+      label: t('today.focusEyebrow'),
+      title: t('today.focusClear'),
+      note: '',
+      href: '#/learn',
+    };
+  })();
+
+  const stripItems = [
+    [t('today.classesCard'), counts.classes_today || 0],
+    [t('today.study'), counts.study_tasks || 0],
+    [t('today.exercisesCard'), counts.pending_exercises || 0],
+    [t('today.reviewCard'), counts.review || 0],
+  ];
+  const heroHtml = '<section class="today-hero">' +
+    '<div class="today-hero-head">' +
+      '<span class="today-eyebrow">' + esc(t('today.focusEyebrow')) + '</span>' +
+      '<span class="today-hero-date tiny muted mono">' + esc(data.date || '—') + '</span>' +
+    '</div>' +
+    '<p class="today-hero-title"><a class="today-hero-link" href="' + focus.href + '">' +
+      esc(focus.title) + '</a></p>' +
+    '<p class="today-hero-note small muted">' + esc(focus.label) +
+      (focus.note ? ' · ' + esc(focus.note) : '') + '</p>' +
+    '<div class="today-hero-actions">' +
+      '<a class="btn" href="#/learn">' + esc(t('today.startStudy')) + '</a>' +
+      '<a class="today-link-btn" href="#/schedule">' + esc(t('today.openSchedule')) + '</a>' +
+    '</div>' +
+    '<div class="today-strip">' + stripItems.map((item) =>
+      '<span class="today-strip-item">' + esc(item[0]) + ' ' + esc(String(item[1])) +
+      '</span>').join('') + '</div>' +
+    '</section>';
+
+  // 折叠抽屉: 标题 (<h2>) + 数量徽章 (.pill) + 右对齐直达链接。
+  const foldHtml = (titleKey, count, href, linkKey, body) =>
+    '<details class="card today-fold" aria-label="' + esc(t('today.moreDetails')) + '">' +
+      '<summary class="today-fold-head">' +
+        '<h2>' + esc(t(titleKey)) + '</h2>' +
+        '<span class="pill pill-muted">' + esc(String(count || 0)) + '</span>' +
+        (href
+          ? '<a class="today-fold-link" href="' + href + '">' + esc(t(linkKey)) + ' →</a>'
+          : '') +
+      '</summary>' +
+      '<div class="today-fold-body">' + body + '</div>' +
+    '</details>';
+
   setView(
     '<div class="page-head"><h1>' + t('today.studentTitle') + '</h1>' +
     '<p class="subtitle mono small">' + esc(data.date || '—') + ' · ' +
     esc(t('today.allCourses')) +
     '</p>' +
-    // Task 66: 「开始今天的学习」入口。词条 today.startStudy 早在 Task 56
-    // 就写好了三语版本 —— 但**从来没有任何渲染代码用过它**, 于是这条
-    // 入口在实际界面里不存在。这里把它接上。
-    '<p><a class="btn" href="#/learn">' + t('today.startStudy') + '</a></p>' +
     '</div>' +
 
-    '<div class="grid grid-4" style="margin-bottom:16px">' +
-    stat(t('today.classesCard'), counts.classes_today || 0) +
-    stat(t('today.study'), counts.study_tasks || 0) +
-    stat(t('today.reviewCard'), counts.review || 0) +
-    stat(t('today.exercisesCard'), counts.pending_exercises || 0) +
-    stat(t('today.evalsCard'), counts.recent_evaluations || 0) +
-    stat(t('today.attentionCard'), counts.attention || 0) +
-    '</div>' +
+    heroHtml +
 
     (data.has_activity
       ? ''
       : '<div class="card"><p class="muted">' + esc(data.note || t('today.noActivity')) +
         '</p></div>') +
 
-    '<div class="grid grid-2">' +
-
-    // 63.11 - Today's Classes: 全部课程口径下按课程分组渲染。
+    // 首屏展开 1: 今日课程 (完整保留 groupedClassesHtml / todayClassesCard / todaySessionRow)
     '<div class="card"><div class="card-head"><h2>' + t('today.classesCard') + '</h2>' +
     (counts.classes_today
       ? '<span class="small muted">' + esc(counts.classes_today) + '</span>'
       : '') + '</div>' + classesHtml + '</div>' +
 
-    // 63.11 - Review
-    '<div class="card"><div class="card-head"><h2>' + t('today.reviewCard') + '</h2>' +
-    '<a class="small" href="#/reviews">' + t('today.openReview') + ' →</a></div>' +
-    '<p class="small muted">' + esc(review.total || 0) + ' ' + t('today.itemCount') + '</p>' +
-    reviewHtml + '</div>' +
-
-    // 63.7 - Exercises
-    '<div class="card"><div class="card-head"><h2>' + t('today.exercisesCard') + '</h2>' +
-    '<a class="small" href="#/exercises">' + t('today.openExercises') + ' →</a></div>' +
-    '<p class="small muted">' + esc(counts.pending_exercises || 0) + ' ' +
-    t('today.pendingCount') + '</p>' + exercisesHtml + '</div>' +
-
-    // 63.5 - Learning Path
-    '<div class="card"><div class="card-head"><h2>' + t('student.learningPath') +
-    '</h2></div>' + pathsHtml + '</div>' +
-
-    // 63.8 - Recent Evaluations
-    '<div class="card"><div class="card-head"><h2>' + t('today.evalsCard') + '</h2></div>' +
-    evalHtml + '</div>' +
-
-    // 63.9 - Attention Area
-    '<div class="card"><div class="card-head"><h2>' + t('today.attentionCard') + '</h2>' +
-    '<span class="small muted">' + t('today.attentionNote') + '</span></div>' +
-    attentionHtml + '</div>' +
-
-    '</div>' +
-
-    // 63.4 - Today's Study Plan
+    // 首屏展开 2: 今日学习计划
     '<div class="card"><div class="card-head"><h2>' + t('today.study') + '</h2>' +
     '<span class="small muted">' + t('today.studyFromPlan') + '</span></div>' +
-    studyHtml + '</div>'
+    studyHtml + '</div>' +
+
+    // 其余 5 块 → 默认折叠的抽屉 (首屏不占位)
+    foldHtml('today.reviewCard', review.total || reviewItems.length, '#/reviews', 'today.openReview',
+      '<p class="small muted">' + esc(review.total || 0) + ' ' + t('today.itemCount') + '</p>' +
+      reviewHtml) +
+    foldHtml('today.exercisesCard', counts.pending_exercises || pending.length, '#/exercises', 'today.openExercises',
+      '<p class="small muted">' + esc(counts.pending_exercises || 0) + ' ' +
+      t('today.pendingCount') + '</p>' + exercisesHtml) +
+    foldHtml('student.learningPath', paths.length, '', '', pathsHtml) +
+    foldHtml('today.evalsCard', counts.recent_evaluations || evaluations.length, '', '', evalHtml) +
+    foldHtml('today.attentionCard', counts.attention || attention.length, '', '',
+      '<p class="small muted">' + t('today.attentionNote') + '</p>' + attentionHtml)
   );
 }
 

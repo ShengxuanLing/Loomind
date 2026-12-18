@@ -414,6 +414,8 @@ loomind-data/
 
   **守卫**：新 `tests/test_assistant_dsh.py` 31 条（发现 / patch / stdin 契约 / 错误码 / 只读凭证判断 / 配置与 HTTP）；既有 63 条助手测试全绿；`ui_audit.js` 815→**824**（连接方式、dsh 状态由后端事实驱动、不编造余额、用量链接不写死、重新检测走专用端点、三语状态码），`ui_mutation_check.py` 34→**37**（3 条新变异全精准报红）；`ui_render_check.js` 仍 **317/319**（2 条既有路由红未变）。真实 HTTP 端到端：PATCH → dsh 重检测（installed=true / signed_in=true）→ chat 成功且无 warning；修正了「重新检测会重建 provider 并把请求计数清零」的问题。文档：`docs/assistant-local-model.md` §2.5 + §6。
 
+- **2026-12-18（v1.3.5：浅色界面重构 + 日程三视图日历 + 今日焦点）**：默认浅色暖纸底主题与 token 重做；日程页升级为月/周/日三视图日历（课程课堂只读叠层、时间轴与重叠分栏、迷你月历/图例/明细），新增每天/工作日/周末/每周指定日重复规则与批量预览创建（单次上限 90 条）；今日页新增纯派生「今日焦点」与计数条；助手快捷提问改为浮层（Enter 发送、Esc 逐层关闭、尺寸自适应联动知识地图）；旧 `#/students` 书签重定向到课程入口。版本四处真源、门禁断言与文档同步到 1.3.5；`ui_audit.js` 824、`ui_render_check.js` 319 全过；门禁子集 60 passed；产物 `dist/installer/Loomind-1.3.5-Setup.exe`（116,491,974 字节，SHA-256 `13e4f66a1073a5d8b1c73be878764515ef1c751032e9edc7e5074dc60d2d9a97`），`Loomind.exe verify-static` OK。
+
 ---
 
 *本规范是项目的基础指导文件。随着项目发展，可根据实际需要补充和细化。核心原则——证据优先、绝不编造、明确标注不确定性——始终不变。*
