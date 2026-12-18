@@ -9867,3 +9867,8 @@ GitHub Release https://github.com/ShengxuanLing/Loomind/releases/tag/v1.3.4 ，
       SHA-256 `13e4f66a1073a5d8b1c73be878764515ef1c751032e9edc7e5074dc60d2d9a97`；
       冻结包自检 `Loomind.exe verify-static` OK
 - [x] 代码提交、tag v1.3.5 与 GitHub Release 见下方发布回执
+
+**发布回执（1.3.5）**：提交 `986495f`，标签 `v1.3.5` 已推送 `origin/main`；
+GitHub Release https://github.com/ShengxuanLing/Loomind/releases/tag/v1.3.5 ，
+附件 `Loomind-1.3.5-Setup.exe`（116,491,974 字节，SHA-256 `13e4f66a1073a5d8b1c73be878764515ef1c751032e9edc7e5074dc60d2d9a97`）；
+冻结包自检 `Loomind.exe verify-static` OK。
